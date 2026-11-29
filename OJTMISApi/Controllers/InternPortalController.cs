@@ -94,6 +94,14 @@ namespace OJTMISApi.Controllers
 
             var todayRecords = records.Where(x => x.Date.Date == AppClock.Now.Date).ToList();
 
+            // The MOA of the intern's school, so the dashboard can warn when it
+            // is about to expire or has expired.
+            var schoolKey = (string.IsNullOrWhiteSpace(intern.SchoolName) ? intern.School : intern.SchoolName)
+                .ToLower().Trim();
+            var school = await _context.Schools
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Name != null && s.Name.ToLower().Trim() == schoolKey);
+
             return Ok(new
             {
                 clockedIn = todayRecords.Any(x => x.TimeOut is null),
@@ -109,6 +117,13 @@ namespace OJTMISApi.Controllers
                     intern.RequiredHours,
                     intern.StartDate,
                     intern.EndDate
+                },
+                schoolMoa = school is null ? null : new
+                {
+                    school.Name,
+                    school.MoaExpiry,
+                    school.MoaState,
+                    school.MoaDaysRemaining
                 },
                 hoursRendered = Math.Round(rendered, 2),
                 remainingHours = Math.Round(Math.Max(0, intern.RequiredHours - rendered), 2),

@@ -32,7 +32,8 @@
           aria-label="OJTMIS Dashboard"
           @click="navigate($event, 'dashboard.html')"
         >
-          <img src="/assets/images/logo.png" alt="OJTMIS Logo" class="brand-logo" />
+          <img src="/assets/images/logo.png" alt="" class="brand-logo" />
+          <span class="brand-text">OJT MIS</span>
         </a>
         <button
           type="button"
@@ -154,7 +155,7 @@
               class="btn btn-primary px-4 modern-btn"
               @click="closeAlert"
             >
-              OK
+              {{ alertButton }}
             </button>
           </div>
         </div>
@@ -238,6 +239,7 @@ const isAlertOpen = ref(false)
 const isConfirmOpen = ref(false)
 const alertTitle = ref('')
 const alertMessage = ref('')
+const alertButton = ref('OK')
 const confirmTitle = ref('')
 const confirmMessage = ref('')
 
@@ -260,9 +262,10 @@ function closeConfirm(result) {
   }
 }
 
-function showAlert(message, title = 'Notification') {
+function showAlert(message, title = 'Notification', buttonLabel = 'OK') {
   alertTitle.value = title
   alertMessage.value = message
+  alertButton.value = buttonLabel
   isAlertOpen.value = true
   return new Promise((resolve) => {
     alertResolve = resolve

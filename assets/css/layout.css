@@ -167,9 +167,22 @@ body {
 .brand-link {
   display: inline-flex;
   align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
   padding: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.brand-link:hover,
+.brand-link:focus {
+  text-decoration: none;
+}
+
+/* "OJT MIS" title beside the logo; letter style comes from navigation.css. */
+.brand-link .brand-text {
+  white-space: nowrap;
+  line-height: 1;
 }
 
 .sidebar-close {
@@ -383,8 +396,10 @@ body {
 .main-sidebar .nav-treeview {
   display: block;
   width: 100%;
+  /* No padding while closed: max-height: 0 does not hide padding, which
+     left a gap under items that have a submenu (e.g. Account). */
   margin: 0;
-  padding: 0.35rem 0;
+  padding: 0;
   background: rgba(0, 0, 0, 0.22);
   max-height: 0;
   opacity: 0;
@@ -398,6 +413,7 @@ body {
 }
 
 .main-sidebar .nav-treeview.is-open {
+  padding: 0.35rem 0;
   max-height: none;
   overflow: visible;
   opacity: 1;

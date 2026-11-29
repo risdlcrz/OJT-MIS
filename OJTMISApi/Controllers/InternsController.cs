@@ -214,6 +214,11 @@ namespace OJTMISApi.Controllers
                         return BadRequest(new { message = "Please select an intern request." });
                     }
 
+                    if (MoaExpiration.IsExpired(school))
+                    {
+                        return BadRequest(new { message = MoaExpiration.BlockedMessage(school!), code = "MOA_EXPIRED" });
+                    }
+
                     var request = await _context.InternRequests.FirstOrDefaultAsync(r => r.Id == item.RequestId.Value);
                     if (request is null)
                     {

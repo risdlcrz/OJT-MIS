@@ -1139,6 +1139,7 @@ import {
 } from 'vue'
 
 import { applicantsAPI, getApiErrorMessage, internRequestsAPI, schoolsAPI } from '@/services/api'
+import { findSchool, isMoaExpired, moaBlockedMessage, MOA_BLOCKED_TITLE } from '@/utils/moa'
 
 import '../assets/css/Applicants.css'
 
@@ -1735,6 +1736,8 @@ async function saveRequirements() {
         !applicant.accepted &&
         !applicant.rejected
     ) {
+        if (await blockIfMoaExpired(applicant)) return
+
         const confirmAccept = await showConfirm(
             'All requirements are completed for this applicant. Accept the applicant and move to scheduling?',
             'Accept Applicant'
@@ -1744,9 +1747,38 @@ async function saveRequirements() {
             applicant.accepted = true
             applicant.rejected = false
 
-            persist(applicant)
+            try {
+                await persist(applicant)
+            } catch (error) {
+                applicant.accepted = false
+                await showAlert(
+                    getApiErrorMessage(error, 'Failed to accept the applicant.'),
+                    isMoaBlockedError(error) ? MOA_BLOCKED_TITLE : 'Accept Failed',
+                    isMoaBlockedError(error) ? 'Understood' : 'OK'
+                )
+            }
         }
     }
+}
+
+
+/* ---- MOA check ---- */
+
+/**
+ * Interns cannot be accepted or hired from a school whose MOA has expired.
+ * Shows the warning and returns true when the action must stop.
+ * The API enforces the same rule (400 with code "MOA_EXPIRED").
+ */
+async function blockIfMoaExpired(applicant) {
+    const school = findSchool(schools.value, applicant?.schoolName)
+    if (!isMoaExpired(school)) return false
+
+    await showAlert(moaBlockedMessage(school), MOA_BLOCKED_TITLE, 'Understood')
+    return true
+}
+
+function isMoaBlockedError(error) {
+    return error?.response?.data?.code === 'MOA_EXPIRED'
 }
 
 
@@ -1756,6 +1788,8 @@ async function openHire(applicant, presetData = {}) {
     if (!applicant) return
 
     closeActionPanels()
+
+    if (await blockIfMoaExpired(applicant)) return
 
     hireApplicantNo.value = applicant.applicantNo
     hireRequestNo.value = applicant.requestNo || ''
@@ -1876,7 +1910,13 @@ async function submitHire() {
         await loadApplicants()
         closeHireModal()
     } catch (error) {
-        hireError.value = getApiErrorMessage(error, 'Failed to hire the applicant.')
+        if (isMoaBlockedError(error)) {
+            closeHireModal()
+            await showAlert(getApiErrorMessage(error), MOA_BLOCKED_TITLE, 'Understood')
+            await loadSchools()
+        } else {
+            hireError.value = getApiErrorMessage(error, 'Failed to hire the applicant.')
+        }
     } finally {
         isHiring.value = false
     }

@@ -696,3 +696,153 @@ body {
     font-size: 1.35rem;
     line-height: 1.2;
 }
+
+/* ---------- MOA expiry banner (HR and intern dashboards) ---------- */
+.moa-alert {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    margin: 1rem 1.6rem 0;
+    padding: 1rem 1.25rem;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.82) 100%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
+    border-left: 6px solid #f59e0b;
+    border-radius: 1rem;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+    color: #1E0F0C;
+    text-align: left;
+}
+
+.moa-alert-danger {
+    border-left-color: #dc3545;
+}
+
+.moa-alert-icon {
+    flex: 0 0 auto;
+    margin-top: 0.15rem;
+    font-size: 1.35rem;
+    color: #d97706;
+}
+
+.moa-alert-danger .moa-alert-icon {
+    color: #dc3545;
+}
+
+.moa-alert-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.moa-alert-title {
+    margin: 0 0 0.45rem;
+    font-size: 1rem;
+    font-weight: 800;
+    color: #1E0F0C;
+}
+
+.moa-alert-list {
+    margin: 0 0 0.55rem;
+    padding: 0;
+    list-style: none;
+    max-height: 9.5rem;
+    overflow-y: auto;
+}
+
+.moa-alert-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px dashed #eee3d0;
+    font-size: 0.88rem;
+}
+
+.moa-alert-list li:last-child {
+    border-bottom: 0;
+}
+
+.moa-alert-days {
+    padding: 0.12rem 0.6rem;
+    border-radius: 999px;
+    background: #fde4d3;
+    color: #b0470f;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.moa-alert-text {
+    margin: 0;
+    font-size: 0.86rem;
+    color: #5c4a32;
+}
+
+.moa-alert-action {
+    flex: 0 0 auto;
+    align-self: center;
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    background: #ff8c1a;
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.moa-alert-action:hover,
+.moa-alert-action:focus {
+    background: #ff6b00;
+    color: #fff;
+    text-decoration: none;
+}
+
+.moa-alert-close {
+    flex: 0 0 auto;
+    border: 0;
+    background: transparent;
+    color: #7c6a52;
+    font-size: 1.5rem;
+    line-height: 1;
+    padding: 0 0.25rem;
+    cursor: pointer;
+}
+
+.moa-alert-close:hover,
+.moa-alert-close:focus {
+    color: #1E0F0C;
+}
+
+@media (max-width: 575.98px) {
+    .moa-alert {
+        flex-wrap: wrap;
+        margin: 0.75rem 1rem 0;
+    }
+
+    .moa-alert-action {
+        align-self: flex-start;
+        margin-left: 2.35rem;
+    }
+}
+
+/* Status line under the date on the intern's "School MOA Expiry" card */
+.moa-stat-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    margin-top: 0.45rem;
+}
+
+.moa-stat-status .badge {
+    font-size: 0.72rem;
+}
+
+.moa-stat-days {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #b0470f;
+}

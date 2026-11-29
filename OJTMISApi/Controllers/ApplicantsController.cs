@@ -123,6 +123,16 @@ namespace OJTMISApi.Controllers
                 return Conflict(new { message = "An applicant with the same applicant number already exists." });
             }
 
+            // Accepting an applicant needs a school whose MOA has not expired.
+            if (!existing.Accepted && applicant.Accepted)
+            {
+                var school = await FindSchoolAsync(applicant.SchoolName);
+                if (MoaExpiration.IsExpired(school))
+                {
+                    return BadRequest(new { message = MoaExpiration.BlockedMessage(school!), code = "MOA_EXPIRED" });
+                }
+            }
+
             var beforeAccepted = existing.Accepted;
             var beforeRejected = existing.Rejected;
             var beforeConfirmed = existing.OrientationConfirmed;
@@ -242,14 +252,16 @@ namespace OJTMISApi.Controllers
             var now = AppClock.Now;
 
             // Look up the school from the Schools table to ensure exact name match for abbreviation lookup
-            var school = await _context.Schools
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Name != null && 
-                    s.Name.ToLower().Trim() == (applicant.SchoolName ?? string.Empty).ToLower().Trim());
+            var school = await FindSchoolAsync(applicant.SchoolName);
 
             if (school is null)
             {
                 return BadRequest(new { message = $"The school '{applicant.SchoolName}' does not exist in the schools list. Please add it first." });
+            }
+
+            if (MoaExpiration.IsExpired(school))
+            {
+                return BadRequest(new { message = MoaExpiration.BlockedMessage(school), code = "MOA_EXPIRED" });
             }
 
             var intern = new Intern
@@ -338,6 +350,15 @@ namespace OJTMISApi.Controllers
         }
 
         /* ---------------- Helpers ---------------- */
+
+        /// <summary>The school with this name (ignoring case and spaces at the ends), or null.</summary>
+        private Task<School?> FindSchoolAsync(string? name)
+        {
+            var key = (name ?? string.Empty).ToLower().Trim();
+            return _context.Schools
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Name != null && s.Name.ToLower().Trim() == key);
+        }
 
         private sealed record InternAccountResult(
             bool Created,

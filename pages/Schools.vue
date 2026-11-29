@@ -43,7 +43,17 @@
             <tbody>
               <tr v-for="(school, index) in schools" :key="school.id">
                 <td class="text-center text-dark">{{ index + 1 }}</td>
-                <td class="fw-semibold text-dark">{{ school.name }}</td>
+                <td class="fw-semibold text-dark">
+                  {{ school.name }}
+                  <span
+                    v-if="school.moaState"
+                    class="badge ms-1 align-middle"
+                    :class="moaBadgeClass(school.moaState)"
+                    :title="school.moaState === MOA_EXPIRING_SOON ? daysLeftLabel(school.moaDaysRemaining) : undefined"
+                  >
+                    {{ school.moaState }}
+                  </span>
+                </td>
                 <td class="text-dark">{{ school.abbreviation || '-' }}</td>
                 <td class="text-dark">{{ school.address }}</td>
                 <td>
@@ -407,6 +417,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { Modal, Toast } from 'bootstrap'
 import { getApiErrorMessage, schoolsAPI } from '@/services/api'
+import { daysLeftLabel, moaBadgeClass, MOA_EXPIRING_SOON } from '@/utils/moa'
 
 const schools = ref([])
 const isLoading = ref(false)

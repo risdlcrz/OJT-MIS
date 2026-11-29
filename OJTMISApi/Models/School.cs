@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
+using OJTMISApi.Services;
 
 namespace OJTMISApi.Models
 {
@@ -35,6 +37,17 @@ namespace OJTMISApi.Models
         /// MOA expiry date.
         /// </summary>
         public DateTime? MoaExpiry { get; set; }
+
+        /// <summary>
+        /// "Active", "Expiring Soon" or "Expired", from <see cref="MoaExpiry"/>
+        /// and today's date; null when there is no expiry date. Not stored.
+        /// </summary>
+        [NotMapped]
+        public string? MoaState => MoaExpiration.Classify(MoaExpiry, AppClock.Today);
+
+        /// <summary>Days until <see cref="MoaExpiry"/> (negative once expired). Not stored.</summary>
+        [NotMapped]
+        public int? MoaDaysRemaining => MoaExpiration.DaysRemaining(MoaExpiry, AppClock.Today);
 
         public DateTime CreatedAt { get; set; } = AppClock.Now;
 

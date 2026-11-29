@@ -10,6 +10,36 @@
           <button type="button" class="btn btn-sm btn-outline-danger ms-2" @click="load">Retry</button>
         </div>
         <template v-else>
+          <aside
+            v-if="showMoaAlert"
+            class="moa-alert"
+            :class="moaExpired ? 'moa-alert-danger' : 'moa-alert-warn'"
+            role="alert"
+          >
+            <i class="fas fa-exclamation-triangle moa-alert-icon" aria-hidden="true"></i>
+            <div class="moa-alert-body">
+              <h2 class="moa-alert-title">
+                {{ moaExpired ? 'Your school\'s MOA has expired' : 'Your school\'s MOA is expiring soon' }}
+              </h2>
+              <p class="moa-alert-text">
+                The Memorandum of Agreement between the office and <strong>{{ schoolMoa.name }}</strong>
+                {{ moaExpired ? 'expired on' : 'expires on' }}
+                <strong>{{ formatMoaDate(schoolMoa.moaExpiry) }}</strong><template v-if="!moaExpired">
+                  ({{ daysLeftLabel(schoolMoa.moaDaysRemaining).toLowerCase() }})</template>.
+                Please coordinate with HR about your school's MOA status.
+              </p>
+            </div>
+            <button
+              v-if="!moaExpired"
+              type="button"
+              class="moa-alert-close"
+              aria-label="Dismiss MOA reminder"
+              @click="dismissMoaAlert"
+            >
+              &times;
+            </button>
+          </aside>
+
           <div class="ojt-hero">
             <div class="ojt-hero-inner">
               <p class="ojt-hero-kicker">Intern dashboard</p>
@@ -54,10 +84,18 @@
 
               <article class="stat-card stat-purple reveal">
                 <div>
-                  <span class="stat-label">Attendance Status</span>
-                  <span class="stat-number stat-number-text">{{ attendanceStatus }}</span>
+                  <span class="stat-label">School MOA Expiry</span>
+                  <span class="stat-number stat-number-text">
+                    {{ schoolMoa?.moaExpiry ? formatMoaDate(schoolMoa.moaExpiry) : 'Not on file' }}
+                  </span>
+                  <span v-if="schoolMoa?.moaState" class="moa-stat-status">
+                    <span class="badge" :class="moaBadgeClass(schoolMoa.moaState)">{{ schoolMoa.moaState }}</span>
+                    <span v-if="schoolMoa.moaState === MOA_EXPIRING_SOON" class="moa-stat-days">
+                      {{ daysLeftLabel(schoolMoa.moaDaysRemaining) }}
+                    </span>
+                  </span>
                 </div>
-                <i class="fas fa-user-check"></i>
+                <i class="fas fa-file-signature"></i>
               </article>
             </div>
 
@@ -92,6 +130,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getApiErrorMessage, internPortalAPI } from '@/services/api'
 import { useHeroDashboard } from '@/utils/dashboard'
 import { go } from '@/utils/navigation'
+import { daysLeftLabel, formatMoaDate, moaBadgeClass, MOA_EXPIRED, MOA_EXPIRING_SOON } from '@/utils/moa'
 import '../assets/css/Dashboard.css'
 
 const { scrollY, summaryEl, scrollToSummary, revealCards } = useHeroDashboard()
@@ -100,20 +139,38 @@ const intern = ref({})
 const hoursRendered = ref(0)
 const remainingHours = ref(0)
 const today = ref(null)
-const clockedIn = ref(false)
 const isLoading = ref(true)
 const error = ref('')
+
+/* MOA of the intern's school ({ name, moaExpiry, moaState, moaDaysRemaining }), or null. */
+const schoolMoa = ref(null)
+const moaDismissed = ref(false)
+const moaExpired = computed(() => schoolMoa.value?.moaState === MOA_EXPIRED)
+const showMoaAlert = computed(() => {
+  const state = schoolMoa.value?.moaState
+  if (state === MOA_EXPIRED) return true
+  return state === MOA_EXPIRING_SOON && !moaDismissed.value
+})
+
+/* "Expiring Soon" can be dismissed for this browser session; an expired MOA always shows. */
+function moaDismissKey() {
+  const moa = schoolMoa.value
+  return moa ? `ojt:moa-dismissed:${moa.name}:${moa.moaExpiry}` : ''
+}
+
+function dismissMoaAlert() {
+  moaDismissed.value = true
+  try { sessionStorage.setItem(moaDismissKey(), '1') } catch { /* storage unavailable */ }
+}
+
+function readMoaDismissed() {
+  try { return sessionStorage.getItem(moaDismissKey()) === '1' } catch { return false }
+}
 
 const progress = computed(() => {
   const required = Number(intern.value.requiredHours) || 0
   if (required <= 0) return 0
   return Math.min(100, Math.round((Number(hoursRendered.value) / required) * 100))
-})
-
-const attendanceStatus = computed(() => {
-  if (clockedIn.value) return 'Timed in'
-  if (today.value?.status) return today.value.status
-  return 'No time in'
 })
 
 function shiftSpan(shift) {
@@ -149,7 +206,8 @@ async function load() {
     hoursRendered.value = data.hoursRendered || 0
     remainingHours.value = data.remainingHours || 0
     today.value = data.today
-    clockedIn.value = Boolean(data.clockedIn)
+    schoolMoa.value = data.schoolMoa || null
+    moaDismissed.value = readMoaDismissed()
   } catch (e) {
     error.value = getApiErrorMessage(e, 'Unable to load intern dashboard.')
   } finally {
@@ -163,7 +221,6 @@ function onDtrUpdated(event) {
   if (detail.today) today.value = detail.today
   if (detail.hoursRendered != null) hoursRendered.value = detail.hoursRendered
   if (detail.remainingHours != null) remainingHours.value = detail.remainingHours
-  clockedIn.value = Boolean(detail.clockedIn)
 }
 
 onMounted(() => {
