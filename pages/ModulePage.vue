@@ -567,8 +567,7 @@ const MODULES = {
       { prop: 'status', label: 'Status', max: 50 }
     ]
   },
-  'utility.html': { title: 'Utility' },
-  'contact.html': { title: 'Contact Us' }
+  'utility.html': { title: 'Utility' }
 }
 
 /* The page comes in as a prop (from the router) so the screen updates

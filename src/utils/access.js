@@ -22,8 +22,7 @@ export const HR_PAGES = [
   'logs.html',
   'idgenerate.html',
   'utility.html',
-  'signatories.html',
-  'contact.html'
+  'signatories.html'
 ]
 
 export const INTERN_PAGES = [

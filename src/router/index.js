@@ -43,7 +43,7 @@ const pages = {
 }
 
 /* Pages served by the generic ModulePage, which needs to know which one. */
-const modulePages = ['internlist.html', 'forms.html', 'utility.html', 'signatories.html', 'contact.html']
+const modulePages = ['internlist.html', 'forms.html', 'utility.html', 'signatories.html']
 
 const routes = [
   { path: '/', redirect: (to) => ({ path: '/login.html', query: to.query }) },
