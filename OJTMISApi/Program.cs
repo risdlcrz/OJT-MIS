@@ -180,6 +180,7 @@ builder.Services.AddScoped<InternCompletionService>();
 builder.Services.AddScoped<AttendanceAdjustmentReviewService>();
 builder.Services.AddScoped<DepartmentScopeService>();
 builder.Services.AddScoped<AccountProvisioningService>();
+builder.Services.AddScoped<AccountProfileService>();
 
 // ---------------------------------------------------------------------
 // Services

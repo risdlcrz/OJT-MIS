@@ -21,19 +21,22 @@ namespace OJTMISApi.Controllers
         private readonly IEmailService _email;
         private readonly AccountLockService _locks;
         private readonly ILogger<AdminUsersController> _logger;
+        private readonly AccountProfileService _profiles;
 
         public AdminUsersController(
             UserManager<ApplicationUser> userManager,
             ApplicationDbContext context,
             IEmailService email,
             AccountLockService locks,
-            ILogger<AdminUsersController> logger)
+            ILogger<AdminUsersController> logger,
+            AccountProfileService profiles)
         {
             _userManager = userManager;
             _context = context;
             _email = email;
             _locks = locks;
             _logger = logger;
+            _profiles = profiles;
         }
 
         /// <summary>
@@ -129,6 +132,7 @@ namespace OJTMISApi.Controllers
                     fullName = i.FullName,
                     email = i.Email,
                     office = i.ApplicantOffice,
+                    position = string.Empty,
                     role = UserRoles.Intern
                 });
 
@@ -146,6 +150,7 @@ namespace OJTMISApi.Controllers
                     fullName = s.Name,
                     email = s.Email,
                     office = s.Department,
+                    position = s.Position,
                     role = UserRoles.Supervisor
                 });
 
@@ -173,7 +178,8 @@ namespace OJTMISApi.Controllers
 
             var result = await accounts.CreateAsync(
                 request.Email, request.FirstName, request.LastName, request.Office, role,
-                rollbackIfEmailFails: true);
+                rollbackIfEmailFails: true,
+                position: request.Position);
 
             return result.Status switch
             {
@@ -228,15 +234,50 @@ namespace OJTMISApi.Controllers
                 {
                     return Conflict(new { message = "That email is already registered." });
                 }
-
-                // Email is also the username in this application.
-                user.Email = email;
-                user.UserName = email;
             }
 
-            user.FirstName = request.FirstName.Trim();
-            user.LastName = request.LastName.Trim();
-            user.Office = string.IsNullOrWhiteSpace(request.Office) ? null : request.Office.Trim();
+            // HR's edits apply right away, and also reach the intern record and
+            // linked signatory so those stay matched to the account.
+            var records = await _profiles.LoadAsync(user);
+            var fields = new List<string> { ProfileFields.FirstName, ProfileFields.LastName, ProfileFields.Email, ProfileFields.Position };
+            var office = request.Office?.Trim() ?? string.Empty;
+            var officeChange = (ProfileFieldChange?)null;
+
+            if (records.IsIntern && records.Intern is not null)
+            {
+                // An intern's office in the profile is the one assigned at hiring;
+                // this form sets only the account's own office field.
+                var oldOffice = user.Office?.Trim() ?? string.Empty;
+                if (!string.Equals(oldOffice, office, StringComparison.Ordinal))
+                {
+                    officeChange = new ProfileFieldChange(ProfileFields.Office, "Account Office", oldOffice, office);
+                }
+            }
+            else
+            {
+                fields.Add(ProfileFields.Office);
+            }
+
+            var changes = AccountProfileService.Diff(records, new Dictionary<string, string?>
+            {
+                [ProfileFields.FirstName] = request.FirstName,
+                [ProfileFields.LastName] = request.LastName,
+                [ProfileFields.Email] = email,
+                [ProfileFields.Office] = office,
+                [ProfileFields.Position] = request.Position
+            }, fields);
+
+            if (await _profiles.ValidateAsync(records, changes) is { } problem)
+            {
+                return BadRequest(new { message = problem });
+            }
+
+            _profiles.Apply(records, changes);
+            if (officeChange is not null)
+            {
+                user.Office = office.Length == 0 ? null : office;
+                changes.Add(officeChange);
+            }
 
             var updateResult = await _userManager.UpdateAsync(user);
             if (!updateResult.Succeeded)
@@ -269,6 +310,20 @@ namespace OJTMISApi.Controllers
                         message = string.Join(" ", removeResult.Errors.Select(e => e.Description))
                     });
                 }
+
+                changes.Add(new ProfileFieldChange("role", "Role", string.Join(", ", currentRoles), role));
+            }
+
+            if (changes.Count > 0)
+            {
+                ActivityLogWriter.Add(
+                    _context,
+                    User,
+                    "PUT",
+                    $"/api/admin/users/{id}",
+                    "Updated a user account",
+                    $"Updated the account of {user.FullName} ({user.Email}):\n{ProfileFields.Describe(changes)}");
+                await _context.SaveChangesAsync();
             }
 
             var roles = await _userManager.GetRolesAsync(user);
@@ -469,6 +524,7 @@ namespace OJTMISApi.Controllers
                 LastName = user.LastName,
                 FullName = user.FullName,
                 Office = user.Office,
+                Position = user.Position,
                 AvatarUrl = user.AvatarUrl,
                 EmailConfirmed = user.EmailConfirmed,
                 IsApproved = user.IsApproved,
@@ -504,6 +560,9 @@ namespace OJTMISApi.Controllers
         public string LastName { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
         public string? Office { get; set; }
+
+        [StringLength(150)]
+        public string? Position { get; set; }
         public string? AvatarUrl { get; set; }
         public bool EmailConfirmed { get; set; }
         public bool IsApproved { get; set; }
@@ -542,6 +601,9 @@ namespace OJTMISApi.Controllers
         [StringLength(150)]
         public string? Office { get; set; }
 
+        [StringLength(150)]
+        public string? Position { get; set; }
+
         [Required]
         public string Role { get; set; } = string.Empty;
 
@@ -562,6 +624,9 @@ namespace OJTMISApi.Controllers
 
         [StringLength(150)]
         public string? Office { get; set; }
+
+        [StringLength(150)]
+        public string? Position { get; set; }
 
         [Required]
         public string Role { get; set; } = string.Empty;

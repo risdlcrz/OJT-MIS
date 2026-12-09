@@ -40,6 +40,10 @@
         {
           "name": "User Management",
           "link": "account.html#users"
+        },
+        {
+          "name": "Profile Change Requests",
+          "link": "account.html#changes"
         }
       ]
     },

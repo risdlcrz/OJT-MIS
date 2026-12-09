@@ -289,7 +289,8 @@ namespace OJTMISApi.Controllers
                         firstName,
                         lastName,
                         signatory.Department,
-                        isHr ? UserRoles.HRAdmin : UserRoles.Supervisor);
+                        isHr ? UserRoles.HRAdmin : UserRoles.Supervisor,
+                        position: signatory.Position);
                     if (result.User is null)
                     {
                         return;

@@ -34,7 +34,10 @@ namespace OJTMISApi.Models
         [Required, StringLength(200)]
         public string Action { get; set; } = string.Empty;
 
-        [StringLength(500)]
+        public const int DetailsMaxLength = 2000;
+
+        /// <summary>What happened. Profile changes list each field with its old and new value.</summary>
+        [StringLength(DetailsMaxLength)]
         public string? Details { get; set; }
 
         /// <summary>True when the action succeeded.</summary>

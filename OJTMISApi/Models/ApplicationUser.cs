@@ -15,6 +15,10 @@ namespace OJTMISApi.Models
 
         public string? Office { get; set; }
 
+        /// <summary>Job title of a Supervisor or HR Admin.</summary>
+        [StringLength(150)]
+        public string? Position { get; set; }
+
         /// <summary>Profile picture as a data URL (already resized to a 256x256 JPEG).</summary>
         public string? AvatarUrl { get; set; }
 

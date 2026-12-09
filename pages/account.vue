@@ -14,33 +14,55 @@
         <button type="button" class="btn btn-sm btn-outline-danger" @click="loadProfile">Retry</button>
       </div>
 
-      <div v-else class="row g-3">
-        <div class="col-lg-4">
-          <div class="card shadow-sm h-100">
-            <div class="card-body text-center d-flex flex-column align-items-center justify-content-center">
-              <div class="account-avatar mb-3">
+      <div v-else class="account-profile">
+        <div v-if="serverOutdated" class="alert alert-danger py-2 small">
+          <i class="fas fa-exclamation-triangle me-1"></i>
+          The API is running an older version, so some details (such as your office assignment) may be missing or out of date. Restart the API, then reload this page.
+        </div>
+
+        <!-- A change request waiting for HR -->
+        <div v-if="pendingRequest" class="alert alert-warning d-flex flex-wrap align-items-start justify-content-between gap-2 py-2">
+          <div class="small">
+            <div class="fw-semibold"><i class="fas fa-hourglass-half me-1"></i>Waiting for HR approval</div>
+            <span v-for="(change, idx) in pendingRequest.changes" :key="change.field">
+              {{ change.label }}: {{ change.newValue || '(blank)' }}<template v-if="idx < pendingRequest.changes.length - 1"> &middot; </template>
+            </span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-dark"
+            :disabled="isSavingProfile || isCancellingRequest"
+            @click="cancelChangeRequest"
+          >
+            Withdraw
+          </button>
+        </div>
+        <div
+          v-else-if="latestReview"
+          class="alert py-2 small"
+          :class="latestReview.status === 'Approved' ? 'alert-success' : 'alert-danger'"
+        >
+          <i class="fas me-1" :class="latestReview.status === 'Approved' ? 'fa-check-circle' : 'fa-times-circle'"></i>
+          HR {{ latestReview.status === 'Approved' ? 'approved' : 'rejected' }} your changes to
+          {{ latestReview.changes.map((c) => c.label).join(', ') }} on {{ formatDate(latestReview.reviewedAt) }}.
+          <span v-if="latestReview.status === 'Rejected' && latestReview.reviewNote">Reason: {{ latestReview.reviewNote }}</span>
+        </div>
+
+        <div class="account-layout">
+          <!-- Left: who you are, and the list of sections -->
+          <aside class="account-side">
+            <div class="account-identity">
+              <div class="account-avatar">
                 <img v-if="profileForm.avatarUrl" :src="apiAssetUrl(profileForm.avatarUrl)" alt="Profile picture" />
                 <span v-else>{{ initials }}</span>
               </div>
+              <div class="account-identity-name">{{ displayName }}</div>
+              <div class="account-identity-meta">{{ savedValues.position || roleLabel }}</div>
+              <div v-if="savedValues.office" class="account-identity-meta">{{ savedValues.office }}</div>
 
-              <h4 class="mb-1 text-dark">{{ profileForm.firstName }} {{ profileForm.lastName }}</h4>
-              <p class="text-muted mb-2">{{ profileForm.email }}</p>
-
-              <div class="d-flex flex-wrap gap-1 justify-content-center mb-3">
-                <span
-                  v-for="role in profileRoles"
-                  :key="role"
-                  class="badge"
-                  :class="roleBadgeClass(role)"
-                >
-                  {{ role }}
-                </span>
-              </div>
-
-              <div class="d-flex flex-wrap gap-2 justify-content-center">
-                <label class="btn btn-primary btn-sm mb-0" :class="{ disabled: isSavingProfile }">
-                  <i class="fas fa-camera me-1"></i>
-                  {{ profileForm.avatarUrl ? 'Change Photo' : 'Upload Photo' }}
+              <div class="account-photo-actions">
+                <label class="btn btn-link btn-sm p-0" :class="{ disabled: isSavingProfile }" :title="`${avatarHint}. Resized to 256×256.`">
+                  {{ profileForm.avatarUrl ? 'Change photo' : 'Add photo' }}
                   <input
                     ref="avatarInput"
                     type="file"
@@ -50,137 +72,150 @@
                     @change="handleAvatarChange"
                   />
                 </label>
-                <button
-                  v-if="profileForm.avatarUrl"
-                  type="button"
-                  class="btn btn-outline-secondary btn-sm"
-                  :disabled="isSavingProfile"
-                  @click="profileForm.avatarUrl = ''"
-                >
-                  Remove
-                </button>
-              </div>
-
-              <p class="text-muted small mt-3 mb-0">
-                {{ avatarHint }}. The photo is resized to 256&times;256.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="col-lg-8">
-          <div class="card shadow-sm h-100">
-            <div class="card-header">
-              <h3 class="card-title mb-0">Profile Information</h3>
-            </div>
-            <div class="card-body">
-              <div v-if="profileFormError" class="alert alert-danger py-2">
-                {{ profileFormError }}
-              </div>
-
-              <form novalidate @submit.prevent="saveProfile">
-                <div class="row g-3">
-                  <div class="col-md-6">
-                    <label for="accountFirstName" class="form-label fw-semibold">First Name</label>
-                    <input
-                      id="accountFirstName"
-                      v-model.trim="profileForm.firstName"
-                      type="text"
-                      class="form-control"
-                      :class="{ 'is-invalid': profileSubmitted && !profileForm.firstName }"
-                      maxlength="50"
-                      autocomplete="given-name"
-                      :disabled="isSavingProfile"
-                    />
-                    <div class="invalid-feedback">First name is required.</div>
-                  </div>
-
-                  <div class="col-md-6">
-                    <label for="accountLastName" class="form-label fw-semibold">Last Name</label>
-                    <input
-                      id="accountLastName"
-                      v-model.trim="profileForm.lastName"
-                      type="text"
-                      class="form-control"
-                      :class="{ 'is-invalid': profileSubmitted && !profileForm.lastName }"
-                      maxlength="50"
-                      autocomplete="family-name"
-                      :disabled="isSavingProfile"
-                    />
-                    <div class="invalid-feedback">Last name is required.</div>
-                  </div>
-
-                  <div class="col-md-6">
-                    <label for="accountEmail" class="form-label fw-semibold">Email</label>
-                    <input
-                      id="accountEmail"
-                      v-model.trim="profileForm.email"
-                      type="email"
-                      class="form-control"
-                      :class="{ 'is-invalid': profileSubmitted && !isValidEmail(profileForm.email) }"
-                      maxlength="256"
-                      autocomplete="email"
-                      :disabled="isSavingProfile"
-                    />
-                    <div class="invalid-feedback">Enter a valid email address.</div>
-                  </div>
-
-                  <div class="col-md-6">
-                    <label for="accountOffice" class="form-label fw-semibold">Office</label>
-                    <select
-                      id="accountOffice"
-                      v-model.trim="profileForm.office"
-                      class="form-select"
-                      :class="{ 'is-invalid': profileSubmitted && !profileForm.office }"
-                      required
-                      :disabled="isSavingProfile"
-                    >
-                      <option value="" disabled>-- Select Office --</option>
-                      <option v-if="profileForm.office && !officeOptions.includes(profileForm.office)" :value="profileForm.office">
-                        {{ profileForm.office }}
-                      </option>
-                      <option v-for="office in officeOptions" :key="office" :value="office">
-                        {{ office }}
-                      </option>
-                    </select>
-                    <div class="invalid-feedback">Please select an office.</div>
-                  </div>
-
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold d-block">Role</label>
-                    <div class="d-flex flex-wrap gap-1 pt-1">
-                      <span
-                        v-for="role in profileRoles"
-                        :key="role"
-                        class="badge"
-                        :class="roleBadgeClass(role)"
-                      >
-                        {{ role }}
-                      </span>
-                      <span v-if="profileRoles.length === 0" class="text-muted small">No role assigned</span>
-                    </div>
-                    <div class="form-text">Roles are managed by an HR Admin.</div>
-                  </div>
-
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold d-block">Member Since</label>
-                    <p class="form-control-plaintext mb-0 pt-1">{{ formatDate(profileCreatedAt) }}</p>
-                  </div>
-                </div>
-
-                <div class="d-flex justify-content-end mt-4">
-                  <button type="submit" class="btn btn-primary" :disabled="isSavingProfile">
-                    <span
-                      v-if="isSavingProfile"
-                      class="spinner-border spinner-border-sm me-1"
-                      aria-hidden="true"
-                    ></span>
-                    Save Changes
+                <template v-if="profileForm.avatarUrl">
+                  <span class="text-muted">&middot;</span>
+                  <button
+                    type="button"
+                    class="btn btn-link btn-sm p-0 text-secondary"
+                    :disabled="isSavingProfile"
+                    @click="profileForm.avatarUrl = ''"
+                  >
+                    Remove
                   </button>
-                </div>
-              </form>
+                </template>
+              </div>
+              <div v-if="photoChanged" class="small text-warning-emphasis mt-1">Save to keep the new photo.</div>
             </div>
-          </div>
+
+            <nav class="account-nav" aria-label="Profile sections">
+              <button
+                v-for="panel in profilePanels"
+                :key="panel.id"
+                type="button"
+                class="account-nav-item"
+                :class="{ active: panel.id === activePanelId }"
+                :aria-current="panel.id === activePanelId ? 'true' : undefined"
+                @click="activePanelId = panel.id"
+              >
+                <i :class="panel.icon" class="account-nav-icon" aria-hidden="true"></i>
+                <span class="flex-grow-1">{{ panel.title }}</span>
+                <span v-if="panelHasPending(panel)" class="account-nav-dot" title="Has a change waiting for HR"></span>
+              </button>
+            </nav>
+          </aside>
+
+          <!-- Right: the selected section -->
+          <section v-if="activePanel" class="account-content">
+            <header class="account-content-header">
+              <h3 class="account-content-title">{{ activePanel.title }}</h3>
+              <p v-if="activePanel.description" class="account-content-description">{{ activePanel.description }}</p>
+            </header>
+
+            <!-- Editable fields -->
+            <form v-if="activePanel.kind === 'form'" novalidate @submit.prevent="saveProfile">
+              <div v-if="profileFormError" class="alert alert-danger py-2 small">{{ profileFormError }}</div>
+
+              <div class="row g-3">
+                <div v-for="field in activePanel.fields" :key="field.key" :class="field.col || 'col-md-6'">
+                  <label :for="`account-${field.key}`" class="form-label account-field-label">
+                    {{ field.label }}
+                    <i
+                      v-if="needsApproval(field.key)"
+                      class="fas fa-user-check approval-icon ms-1"
+                      title="Changes to this field need HR approval"
+                      aria-label="Needs HR approval"
+                    ></i>
+                  </label>
+                  <select
+                    v-if="field.options"
+                    :id="`account-${field.key}`"
+                    v-model.trim="profileForm[field.key]"
+                    class="form-select"
+                    :class="{ 'is-invalid': fieldInvalid(field) }"
+                    :disabled="isSavingProfile || !isEditable(field.key)"
+                  >
+                    <option value="" :disabled="field.required">-- Select {{ field.label }} --</option>
+                    <option
+                      v-if="profileForm[field.key] && !field.options.includes(profileForm[field.key])"
+                      :value="profileForm[field.key]"
+                    >
+                      {{ profileForm[field.key] }}
+                    </option>
+                    <option v-for="option in field.options" :key="option" :value="option">{{ option }}</option>
+                  </select>
+                  <input
+                    v-else
+                    :id="`account-${field.key}`"
+                    v-model.trim="profileForm[field.key]"
+                    :type="field.type || 'text'"
+                    class="form-control"
+                    :class="{ 'is-invalid': fieldInvalid(field) }"
+                    :maxlength="field.max"
+                    :autocomplete="field.autocomplete || 'off'"
+                    :disabled="isSavingProfile || !isEditable(field.key)"
+                  />
+                  <div class="invalid-feedback">
+                    {{ field.type === 'email' ? 'Enter a valid email address.' : `${field.label} is required.` }}
+                  </div>
+                  <div v-if="pendingValue(field.key) !== null" class="form-text text-warning-emphasis">
+                    Waiting for HR: {{ pendingValue(field.key) || '(blank)' }}
+                  </div>
+                </div>
+              </div>
+
+              <footer class="account-content-footer">
+                <span class="small text-muted">
+                  <template v-if="activePanel.fields.some((f) => needsApproval(f.key))">
+                    <i class="fas fa-user-check approval-icon me-1"></i>Needs HR approval. Other fields save right away.
+                  </template>
+                </span>
+                <button type="submit" class="btn btn-primary" :disabled="isSavingProfile">
+                  <span v-if="isSavingProfile" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  Save Changes
+                </button>
+              </footer>
+            </form>
+
+            <!-- Read-only details set by HR -->
+            <template v-else-if="activePanel.kind === 'info'">
+              <div v-for="group in activePanel.groups" :key="group.heading || 'details'" class="info-group">
+                <h4 v-if="group.heading" class="info-group-heading">{{ group.heading }}</h4>
+                <dl class="info-list">
+                  <div v-for="item in group.items" :key="item.label" class="info-row">
+                    <dt>{{ item.label }}</dt>
+                    <dd :class="{ 'text-muted': isBlank(item.value) }">
+                      <template v-if="item.badges">
+                        <span v-for="badge in item.badges" :key="badge.text" class="badge me-1" :class="badge.class">{{ badge.text }}</span>
+                      </template>
+                      <template v-else>{{ isBlank(item.value) ? 'Not set' : item.value }}</template>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </template>
+
+            <!-- Requirements checklist -->
+            <template v-else-if="activePanel.kind === 'requirements'">
+              <p class="small text-muted mb-2">
+                {{ requirementsProvided }} of {{ REQUIREMENT_LABELS.length }} documents received by HR.
+              </p>
+              <ul class="info-list requirement-list">
+                <li v-for="(label, idx) in REQUIREMENT_LABELS" :key="label" class="info-row requirement-row">
+                  <span class="d-flex align-items-start gap-2">
+                    <i
+                      class="fas mt-1"
+                      :class="internRecord.requirements?.[idx] ? 'fa-check-circle text-success' : 'fa-circle text-black-50 opacity-25'"
+                      aria-hidden="true"
+                    ></i>
+                    <span class="text-dark">{{ label }}</span>
+                  </span>
+                  <span class="small" :class="internRecord.requirements?.[idx] ? 'text-success' : 'text-muted'">
+                    {{ internRecord.requirements?.[idx] ? 'Received' : 'Missing' }}
+                  </span>
+                </li>
+              </ul>
+            </template>
+          </section>
         </div>
       </div>
     </div>
@@ -332,7 +367,7 @@
                   <th scope="col">Email</th>
                   <th scope="col">Status</th>
                   <th scope="col">Role</th>
-                  <th scope="col">Office</th>
+                  <th scope="col">Office / Position</th>
                   <th scope="col" style="width: 130px;">Created</th>
                   <th scope="col" class="text-center" style="width: 150px;">Actions</th>
                 </tr>
@@ -394,7 +429,10 @@
                     </span>
                     <span v-if="!user.roles?.length" class="text-muted small">None</span>
                   </td>
-                  <td class="text-dark">{{ user.office || '-' }}</td>
+                  <td class="text-dark">
+                    {{ user.office || '-' }}
+                    <div v-if="user.position" class="small text-muted">{{ user.position }}</div>
+                  </td>
                   <td class="text-muted small">{{ formatDate(user.createdAt) }}</td>
                   <td class="text-center text-nowrap">
                     <button
@@ -457,6 +495,191 @@
             <TablePager :page="usersPage" :page-size="usersPageSize" :total="usersTotal"
                         :total-pages="usersTotalPages" :disabled="isLoadingUsers" @change="goToUsersPage" />
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= PROFILE CHANGE REQUESTS (ADMIN ONLY) ================= -->
+    <div v-else-if="activeTab === 'changes' && isAdmin">
+      <div class="card shadow-sm">
+        <div class="card-header">
+          <h3 class="card-title mb-0">Profile Change Requests</h3>
+        </div>
+
+        <div class="card-body">
+          <p class="text-muted small">
+            Supervisors and interns cannot change their name, email, office, position or school details on their own.
+            Their changes wait here until you approve them. Approving updates the account, the intern record and the
+            linked signatory.
+          </p>
+
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <input
+                v-model.trim="changeSearch"
+                type="search"
+                class="form-control"
+                placeholder="Search name or email"
+                aria-label="Search change requests"
+              />
+            </div>
+            <div class="col-md-3">
+              <select v-model="changeStatusFilter" class="form-select" aria-label="Filter by status">
+                <option value="Pending">Pending</option>
+                <option value="Approved">Approved</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Cancelled">Withdrawn / replaced</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+            <div class="col-md-3 d-flex align-items-center justify-content-md-end">
+              <span class="text-muted small">{{ changesTotal }} request(s)</span>
+            </div>
+          </div>
+
+          <div v-if="isLoadingChanges && !changesLoaded" class="text-center my-4">
+            <div class="spinner-border text-primary" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+          </div>
+
+          <div v-else-if="changesError" class="alert alert-danger d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-exclamation-triangle me-2"></i>{{ changesError }}</span>
+            <button type="button" class="btn btn-sm btn-outline-danger" @click="loadChanges">Retry</button>
+          </div>
+
+          <div v-else class="table-responsive">
+            <table class="table table-hover ojt-table align-middle">
+              <thead>
+                <tr>
+                  <th scope="col" class="text-center" style="width: 60px;">#</th>
+                  <th scope="col">Requested By</th>
+                  <th scope="col">Changes</th>
+                  <th scope="col" style="width: 160px;">Requested</th>
+                  <th scope="col" style="width: 200px;">Status</th>
+                  <th scope="col" class="text-center" style="width: 110px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(request, index) in changeRequests" :key="request.id">
+                  <td class="text-center text-dark">{{ (changesPage - 1) * changesPageSize + index + 1 }}</td>
+                  <td>
+                    <div class="fw-semibold text-dark">{{ request.userName }}</div>
+                    <div class="text-muted small">{{ request.userEmail }}</div>
+                    <span class="badge mt-1" :class="roleBadgeClass(request.role)">{{ request.role }}</span>
+                  </td>
+                  <td>
+                    <ul class="list-unstyled mb-0 small change-list">
+                      <li v-for="change in request.changes" :key="change.field">
+                        <span class="fw-semibold text-dark">{{ change.label }}:</span>
+                        <span class="text-muted text-decoration-line-through">{{ change.oldValue || '(blank)' }}</span>
+                        <i class="fas fa-arrow-right mx-1 text-muted"></i>
+                        <span class="text-dark">{{ change.newValue || '(blank)' }}</span>
+                      </li>
+                    </ul>
+                  </td>
+                  <td class="text-muted small">{{ formatDateTime(request.requestedAt) }}</td>
+                  <td>
+                    <span class="badge" :class="changeStatusClass(request.status)">
+                      {{ request.status === 'Cancelled' ? 'Withdrawn' : request.status }}
+                    </span>
+                    <div v-if="request.reviewedAt" class="small text-muted mt-1">
+                      {{ request.reviewedByName ? `${request.reviewedByName}, ` : '' }}{{ formatDateTime(request.reviewedAt) }}
+                    </div>
+                    <div v-if="request.reviewNote" class="small text-muted user-lock-reason">{{ request.reviewNote }}</div>
+                  </td>
+                  <td class="text-center text-nowrap">
+                    <template v-if="request.status === 'Pending'">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-success"
+                        title="Approve and apply these changes"
+                        :disabled="Boolean(reviewingChangeId)"
+                        @click="approveChange(request)"
+                      >
+                        <i class="fas fa-check"></i>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-danger ms-1"
+                        title="Reject these changes"
+                        :disabled="Boolean(reviewingChangeId)"
+                        @click="openRejectChange(request)"
+                      >
+                        <i class="fas fa-times"></i>
+                      </button>
+                    </template>
+                    <span v-else class="text-muted small">-</span>
+                  </td>
+                </tr>
+                <tr v-if="changeRequests.length === 0">
+                  <td colspan="6" class="text-center text-muted py-4">No change requests match your filters.</td>
+                </tr>
+              </tbody>
+            </table>
+            <TablePager :page="changesPage" :page-size="changesPageSize" :total="changesTotal"
+                        :total-pages="changesTotalPages" :disabled="isLoadingChanges" @change="goToChangesPage" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reject change request modal -->
+    <div
+      ref="rejectModalEl"
+      id="accountRejectChangeModal"
+      class="modal fade"
+      tabindex="-1"
+      aria-labelledby="accountRejectChangeModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <form novalidate @submit.prevent="confirmRejectChange">
+            <div class="modal-header">
+              <h5 id="accountRejectChangeModalLabel" class="modal-title">Reject Profile Change</h5>
+              <button
+                type="button"
+                class="btn-close"
+                aria-label="Close"
+                :disabled="Boolean(reviewingChangeId)"
+                @click="closeRejectModal"
+              ></button>
+            </div>
+            <div class="modal-body">
+              <p class="mb-3">
+                The changes asked for by <strong>{{ rejectTarget?.userName }}</strong> will not be applied.
+                They are notified with your reason.
+              </p>
+              <div v-if="rejectFormError" class="alert alert-danger py-2">{{ rejectFormError }}</div>
+              <label for="rejectReason" class="form-label fw-semibold">Reason</label>
+              <textarea
+                id="rejectReason"
+                v-model="rejectReason"
+                class="form-control"
+                :class="{ 'is-invalid': rejectSubmitted && rejectReason.trim().length < 3 }"
+                rows="3"
+                maxlength="500"
+                :disabled="Boolean(reviewingChangeId)"
+                placeholder="For example: The name does not match the school records."
+              ></textarea>
+              <div class="invalid-feedback">Enter a reason (at least 3 characters).</div>
+            </div>
+            <div class="modal-footer">
+              <button type="submit" class="btn btn-danger" :disabled="Boolean(reviewingChangeId)">
+                <span v-if="reviewingChangeId" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                Reject
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                :disabled="Boolean(reviewingChangeId)"
+                @click="closeRejectModal"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
@@ -568,6 +791,21 @@
                     </option>
                   </select>
                   <div class="invalid-feedback">Please select an office.</div>
+                </div>
+
+                <div v-if="userForm.role !== 'Intern'" class="col-md-6">
+                  <label for="userPosition" class="form-label fw-semibold">Position</label>
+                  <input
+                    id="userPosition"
+                    v-model.trim="userForm.position"
+                    type="text"
+                    class="form-control"
+                    :class="{ 'is-invalid': userSubmitted && !userForm.position }"
+                    maxlength="150"
+                    placeholder="For example: Division Chief"
+                    :disabled="isSavingUser"
+                  />
+                  <div class="invalid-feedback">Position is required for Supervisors and HR Admins.</div>
                 </div>
 
                 <div class="col-md-6">
@@ -710,6 +948,7 @@ import {
   currentUser,
   getApiErrorMessage,
   isHRAdmin,
+  profileChangesAPI,
   saveProfile as persistProfile
 } from '@/services/api'
 import {
@@ -721,6 +960,7 @@ import {
 } from '@/utils/uploads'
 import { usePagedList } from '@/utils/paging'
 import TablePager from '@/components/TablePager.vue'
+import { REQUIREMENT_LABELS } from '@/utils/requirements'
 
 /* Must match AccountLockService.MaxFailedSignInAttempts in the API. */
 const MAX_FAILED_SIGN_INS = 5
@@ -737,6 +977,7 @@ function tabFromHash() {
   const tab = window.location.hash.replace('#', '').toLowerCase()
   if (tab === 'security') return 'security'
   if (tab === 'users' && isAdmin.value) return 'users'
+  if (tab === 'changes' && isAdmin.value) return 'changes'
   return 'profile'
 }
 
@@ -802,53 +1043,374 @@ function initialsFor(user) {
   return `${first}${last}`.toUpperCase() || '?'
 }
 
+function formatDateTime(value) {
+  if (!value) return '-'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '-'
+  return parsed.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+}
+
 /* ============================================================
    PROFILE
    ============================================================ */
 const isLoadingProfile = ref(false)
 const profileError = ref('')
 const isSavingProfile = ref(false)
+const isCancellingRequest = ref(false)
 const profileFormError = ref('')
 const profileSubmitted = ref(false)
 const profileRoles = ref([])
 const profileCreatedAt = ref('')
 const avatarInput = ref(null)
 
+/* Field keys match ProfileFields in the API (Services/AccountProfileService.cs). */
+const PROFILE_FIELD_KEYS = [
+  'firstName', 'middleName', 'lastName', 'suffix', 'email', 'office', 'position',
+  'contactNumber', 'houseAddress', 'schoolName', 'educationLevel', 'program', 'coordName',
+  'guardianName', 'guardianContact'
+]
+
 const profileForm = reactive({
-  firstName: '',
-  lastName: '',
-  email: '',
-  office: '',
+  ...Object.fromEntries(PROFILE_FIELD_KEYS.map((key) => [key, ''])),
   avatarUrl: ''
 })
 
+/* Values as saved on the server (the form holds the edits). */
+const savedValues = ref({})
+const editableFields = ref([])
+const approvalFields = ref([])
+const internRecord = ref(null)
+const schoolOptions = ref([])
+const pendingRequest = ref(null)
+const latestReview = ref(null)
+
+const signatoryRecord = ref(null)
+const savedAvatarUrl = ref('')
+const accountStatus = reactive({ emailConfirmed: true, isApproved: true })
+/* An API started before Account settings were extended returns no field values. */
+const serverOutdated = ref(false)
+/* Must match AccountProfile.CurrentVersion in the API. */
+const PROFILE_VERSION = 3
+
+function isBlank(value) {
+  return value == null || value === '' || value === '-'
+}
+
+function yesNo(value) {
+  return value ? 'Yes' : 'No'
+}
+
+const requirementsProvided = computed(() =>
+  (internRecord.value?.requirements || []).filter(Boolean).length
+)
+
+/* "First Middle Last Suffix" for the side card. */
+const displayName = computed(() => {
+  const v = savedValues.value
+  return [v.firstName, v.middleName, v.lastName, v.suffix].filter(Boolean).join(' ') || '-'
+})
+
+const roleLabel = computed(() => {
+  const roles = profileRoles.value
+  if (roles.includes('HRAdmin')) return 'HR Admin'
+  if (roles.includes('Supervisor')) return 'Supervisor'
+  return roles.includes('Intern') ? 'Intern' : ''
+})
+
+/* The photo is only saved with the form. */
+const photoChanged = computed(() => (profileForm.avatarUrl || '') !== (savedAvatarUrl.value || ''))
+
+const isInternProfile = computed(() => editableFields.value.includes('contactNumber'))
+const isStaffProfile = computed(() => editableFields.value.includes('position'))
+
+function field(key, label, options = {}) {
+  return { key, label, ...options }
+}
+
+function statusBadge(ok, yes, no, noClass = 'text-bg-warning') {
+  return { text: ok ? yes : no, class: ok ? 'text-bg-success' : noClass }
+}
+
+/*
+ * The page shows one panel at a time, picked from the list on the left.
+ * kind: 'form' (editable fields), 'info' (read-only, set by HR) or 'requirements'.
+ * Interns see everything they filled in as applicants plus their hiring details.
+ */
+const profilePanels = computed(() => {
+  const intern = isInternProfile.value
+  const record = internRecord.value
+  const panels = []
+
+  panels.push({
+    id: 'personal',
+    kind: 'form',
+    title: 'Personal Details',
+    icon: 'far fa-user',
+    description: intern
+      ? 'Your name, email and contact details, as on your application.'
+      : 'Your name and email as they appear on records and documents.',
+    fields: [
+      field('firstName', 'First Name', { required: true, max: 50, autocomplete: 'given-name', col: intern ? 'col-md-6 col-xl-3' : 'col-md-6' }),
+      intern && field('middleName', 'Middle Name', { max: 100, autocomplete: 'additional-name', col: 'col-md-6 col-xl-3' }),
+      field('lastName', 'Last Name', { required: true, max: 50, autocomplete: 'family-name', col: intern ? 'col-md-6 col-xl-3' : 'col-md-6' }),
+      intern && field('suffix', 'Suffix', { max: 10, col: 'col-md-6 col-xl-3' }),
+      field('email', 'Email', { type: 'email', required: true, max: 200, autocomplete: 'email', col: intern ? 'col-md-6' : 'col-12' }),
+      intern && field('contactNumber', 'Contact Number', { type: 'tel', max: 50, autocomplete: 'tel' }),
+      intern && field('houseAddress', 'House Address', { max: 300, autocomplete: 'street-address', col: 'col-12' })
+    ].filter(Boolean)
+  })
+
+  if (isStaffProfile.value) {
+    panels.push({
+      id: 'work',
+      kind: 'form',
+      title: 'Work Assignment',
+      icon: 'fas fa-briefcase',
+      description: 'Where you work and your job title.',
+      fields: [
+        field('office', 'Office', { required: true, options: officeOptions, col: 'col-12' }),
+        field('position', 'Position', { required: true, max: 150, autocomplete: 'organization-title', col: 'col-12' })
+      ]
+    })
+  }
+
+  if (intern) {
+    panels.push(
+      {
+        id: 'school',
+        kind: 'form',
+        title: 'School',
+        icon: 'fas fa-graduation-cap',
+        description: 'The school you are enrolled in for this OJT.',
+        fields: [
+          field('schoolName', 'School', { options: schoolOptions.value, col: 'col-12' }),
+          field('educationLevel', 'Course / Strand', { max: 100 }),
+          field('program', 'Program', { max: 200 }),
+          field('coordName', 'School Coordinator', { max: 200, col: 'col-12' })
+        ]
+      },
+      {
+        id: 'guardian',
+        kind: 'form',
+        title: 'Parent / Guardian',
+        icon: 'fas fa-user-shield',
+        description: 'Who to contact in an emergency.',
+        fields: [
+          field('guardianName', 'Guardian Name', { max: 200 }),
+          field('guardianContact', 'Guardian Contact', { type: 'tel', max: 50 })
+        ]
+      }
+    )
+  }
+
+  if (record) {
+    const supervisor = [record.requestSupervisor, record.requestSupervisorPosition].filter(Boolean).join(', ')
+    const remaining = Math.max(0, Math.round((record.requiredHours - record.hoursRendered) * 100) / 100)
+
+    panels.push(
+      {
+        id: 'ojt',
+        kind: 'info',
+        title: 'OJT Assignment',
+        icon: 'fas fa-building',
+        description: 'Set by HR when you were hired. Contact HR if anything here is wrong.',
+        groups: [
+          {
+            heading: 'Placement',
+            items: [
+              { label: 'Department', value: record.department },
+              { label: 'Office', value: record.office },
+              { label: 'Supervisor', value: supervisor },
+              { label: 'Applicant No.', value: record.applicantNo },
+              { label: 'Status', value: record.status }
+            ]
+          },
+          {
+            heading: 'Schedule',
+            items: [
+              { label: 'Hire Date', value: formatDate(record.hireDate) },
+              { label: 'Start – End', value: record.startDate ? `${formatDate(record.startDate)} – ${formatDate(record.endDate)}` : '' },
+              { label: 'Duration', value: record.durationDays ? `${record.durationDays} day(s)${record.excludeFriday ? ', Fridays excluded' : ''}` : '' }
+            ]
+          },
+          {
+            heading: 'Hours',
+            items: [
+              { label: 'Required', value: record.requiredHours },
+              { label: 'Rendered', value: record.hoursRendered },
+              { label: 'Remaining', value: remaining }
+            ]
+          },
+          {
+            heading: 'Application',
+            items: [
+              { label: 'Date Applied', value: formatDate(record.applicationDate) },
+              { label: 'Date Accepted', value: formatDate(record.actionDate) },
+              { label: 'HR Remarks', value: record.remarks }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'orientation',
+        kind: 'info',
+        title: 'Orientation',
+        icon: 'fas fa-chalkboard-teacher',
+        description: 'Your orientation schedule, set by HR.',
+        groups: [
+          {
+            items: [
+              { label: 'Date', value: formatDate(record.orientationDate) },
+              { label: 'Time', value: record.orientationTime },
+              { label: 'Venue / Office', value: record.orientationOffice },
+              { label: 'Confirmed', value: yesNo(record.orientationConfirmed) }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'requirements',
+        kind: 'requirements',
+        title: 'Requirements',
+        icon: 'fas fa-clipboard-check',
+        description: 'Documents you submitted with your application.'
+      }
+    )
+  }
+
+  const signatory = signatoryRecord.value
+  if (signatory) {
+    panels.push({
+      id: 'signatory',
+      kind: 'info',
+      title: 'Signatory Record',
+      icon: 'fas fa-signature',
+      description: 'Your entry in the Signatories directory. HR approval of an office or position change updates it.',
+      groups: [
+        {
+          items: [
+            { label: 'Name on Documents', value: signatory.name },
+            { label: 'Position', value: signatory.position },
+            { label: 'Department', value: signatory.department },
+            { label: 'Email', value: signatory.email },
+            { label: 'Approves', value: signatory.approvalScope === 'Both' ? 'Certificates and DTRs' : signatory.approvalScope === 'DTR' ? 'DTRs' : 'Certificates' }
+          ]
+        }
+      ]
+    })
+  }
+
+  panels.push({
+    id: 'account',
+    kind: 'info',
+    title: 'Account',
+    icon: 'fas fa-id-badge',
+    description: 'Roles are managed by an HR Admin. Change your password under Security.',
+    groups: [
+      {
+        items: [
+          { label: 'Role', value: roleLabel.value, badges: profileRoles.value.map((role) => ({ text: role, class: roleBadgeClass(role) })) },
+          { label: 'Email', value: 'status', badges: [statusBadge(accountStatus.emailConfirmed, 'Verified', 'Not verified', 'text-bg-danger')] },
+          { label: 'HR Approval', value: 'status', badges: [statusBadge(accountStatus.isApproved, 'Approved', 'Pending')] },
+          { label: 'Member Since', value: formatDate(profileCreatedAt.value) }
+        ]
+      }
+    ]
+  })
+
+  return panels
+})
+
+const activePanelId = ref('personal')
+const activePanel = computed(() =>
+  profilePanels.value.find((panel) => panel.id === activePanelId.value) || profilePanels.value[0]
+)
+
+/* Marks a section in the list when one of its fields is waiting for HR. */
+function panelHasPending(panel) {
+  return panel.kind === 'form' && panel.fields.some((item) => pendingValue(item.key) !== null)
+}
+
+function isEditable(key) {
+  return editableFields.value.includes(key)
+}
+
+function needsApproval(key) {
+  return approvalFields.value.includes(key)
+}
+
+/* The value a pending request asks for, or null when the field is not in it. */
+function pendingValue(key) {
+  const change = pendingRequest.value?.changes?.find((item) => item.field === key)
+  return change ? change.newValue ?? '' : null
+}
+
+function fieldInvalid(item) {
+  if (!profileSubmitted.value || !isEditable(item.key)) return false
+  const value = profileForm[item.key]
+  if (item.type === 'email') return !isValidEmail(value)
+  return Boolean(item.required) && !value
+}
+
 const initials = computed(() => {
-  const first = (profileForm.firstName || '').trim().charAt(0)
-  const last = (profileForm.lastName || '').trim().charAt(0)
+  const first = (savedValues.value.firstName || '').trim().charAt(0)
+  const last = (savedValues.value.lastName || '').trim().charAt(0)
   return `${first}${last}`.toUpperCase() || '?'
 })
 
 function applyProfile(profile) {
-  profileForm.firstName = profile.firstName || ''
-  profileForm.lastName = profile.lastName || ''
-  profileForm.email = profile.email || ''
-  profileForm.office = profile.office || ''
+  const values = profile.values || {}
+  for (const key of PROFILE_FIELD_KEYS) profileForm[key] = values[key] || ''
   profileForm.avatarUrl = profile.avatarUrl || ''
+  savedAvatarUrl.value = profile.avatarUrl || ''
+
+  savedValues.value = { ...values }
+  editableFields.value = profile.editableFields || []
+  approvalFields.value = profile.approvalFields || []
+  internRecord.value = profile.intern || null
+  signatoryRecord.value = profile.signatory || null
+  accountStatus.emailConfirmed = profile.emailConfirmed !== false
+  accountStatus.isApproved = profile.isApproved !== false
+  serverOutdated.value = !profile.values || (profile.version || 0) < PROFILE_VERSION
+  schoolOptions.value = profile.schoolOptions || []
+  pendingRequest.value = profile.pendingRequest || null
+  latestReview.value = profile.latestReview || null
   profileRoles.value = profile.roles || []
   profileCreatedAt.value = profile.createdAt || ''
 
   // Keep the navbar greeting and the stored session in sync.
-  persistProfile(profile)
+  persistProfile({
+    id: profile.id,
+    email: profile.email,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    fullName: profile.fullName,
+    office: profile.office,
+    position: profile.position,
+    avatarUrl: profile.avatarUrl,
+    roles: profile.roles,
+    createdAt: profile.createdAt
+  })
   window.dispatchEvent(new Event('ojt:profile-changed'))
 }
 
-/* Sidebar sub-items link to account.html#security and account.html#users.
+/* Sidebar sub-items link to account.html#security, #users and #changes.
    Follow the hash so clicking them switches the view without a page reload. */
 function readTabFromUrl() {
   activeTab.value = tabFromHash()
 
   if (activeTab.value === 'users' && !usersLoaded.value && !isLoadingUsers.value) {
     loadUsers()
+  }
+
+  if (activeTab.value === 'changes' && !isLoadingChanges.value) {
+    loadChanges()
   }
 }
 
@@ -866,43 +1428,68 @@ async function loadProfile() {
   }
 }
 
+function validateProfileForm() {
+  for (const panel of profilePanels.value) {
+    if (panel.kind !== 'form') continue
+    for (const item of panel.fields) {
+      if (!isEditable(item.key)) continue
+      const value = profileForm[item.key]
+      const problem = item.type === 'email' && !isValidEmail(value)
+        ? 'Please enter a valid email address.'
+        : item.required && !value ? `${item.label} is required.` : ''
+      if (problem) {
+        // Show the section the problem is in.
+        activePanelId.value = panel.id
+        return problem
+      }
+    }
+  }
+  return ''
+}
+
 async function saveProfile() {
   profileSubmitted.value = true
   profileFormError.value = ''
 
-  if (!profileForm.firstName || !profileForm.lastName) {
-    profileFormError.value = 'First name and last name are required.'
-    return
-  }
-
-  if (!isValidEmail(profileForm.email)) {
-    profileFormError.value = 'Please enter a valid email address.'
-    return
-  }
-
-  if (!profileForm.office) {
-    profileFormError.value = 'Please select an office.'
+  const problem = validateProfileForm()
+  if (problem) {
+    profileFormError.value = problem
     return
   }
 
   isSavingProfile.value = true
 
+  // Only the fields this user may change; the API ignores the rest.
+  const payload = { avatarUrl: profileForm.avatarUrl || null }
+  for (const key of editableFields.value) payload[key] = (profileForm[key] || '').trim()
+
   try {
-    const updated = await accountAPI.updateProfile({
-      firstName: profileForm.firstName.trim(),
-      lastName: profileForm.lastName.trim(),
-      email: profileForm.email.trim(),
-      office: profileForm.office.trim() || null,
-      avatarUrl: profileForm.avatarUrl || null
-    })
+    const updated = await accountAPI.updateProfile(payload)
 
     applyProfile(updated)
     profileSubmitted.value = false
-    showToast('Profile updated successfully.')
+    const sentForApproval = /HR for approval/.test(updated.message || '')
+    showToast(updated.message || 'Profile updated successfully.', sentForApproval ? 'warning' : 'success')
   } catch (error) {
     profileFormError.value = getApiErrorMessage(error, 'Failed to update your profile.')
   } finally {
     isSavingProfile.value = false
+  }
+}
+
+async function cancelChangeRequest() {
+  if (!pendingRequest.value || isCancellingRequest.value) return
+  if (!window.confirm('Withdraw your change request? Nothing in it will be changed.')) return
+
+  isCancellingRequest.value = true
+  try {
+    const updated = await accountAPI.cancelChangeRequest()
+    applyProfile(updated)
+    showToast(updated.message || 'Your change request was withdrawn.')
+  } catch (error) {
+    showToast(getApiErrorMessage(error, 'Could not withdraw the request.'), 'danger')
+  } finally {
+    isCancellingRequest.value = false
   }
 }
 
@@ -1205,6 +1792,7 @@ const userForm = reactive({
   lastName: '',
   email: '',
   office: '',
+  position: '',
   role: 'Intern'
 })
 
@@ -1216,6 +1804,7 @@ function resetUserForm() {
   userForm.lastName = ''
   userForm.email = ''
   userForm.office = ''
+  userForm.position = ''
   userForm.role = 'Intern'
   userSubmitted.value = false
   userFormError.value = ''
@@ -1255,6 +1844,7 @@ function applySelectedPerson() {
 
   userForm.email = person.email || ''
   userForm.office = person.office || ''
+  userForm.position = person.position || ''
   userForm.role = person.role || 'Intern'
 }
 
@@ -1279,6 +1869,7 @@ function openEditUser(user) {
   userForm.lastName = user.lastName || ''
   userForm.email = user.email || ''
   userForm.office = user.office || ''
+  userForm.position = user.position || ''
   userForm.role = user.roles?.[0] || 'Intern'
   userModal.show()
 }
@@ -1306,6 +1897,10 @@ function validateUserForm() {
     return 'Please choose a valid role.'
   }
 
+  if (userForm.role !== 'Intern' && !userForm.position) {
+    return 'Please enter the position of this Supervisor or HR Admin.'
+  }
+
   return ''
 }
 
@@ -1326,6 +1921,7 @@ async function saveUser() {
     lastName: userForm.lastName.trim(),
     email: userForm.email.trim(),
     office: userForm.office.trim() || null,
+    position: userForm.role === 'Intern' ? '' : userForm.position.trim(),
     role: userForm.role
   }
 
@@ -1361,11 +1957,109 @@ async function saveUser() {
 }
 
 /* ============================================================
+   PROFILE CHANGE REQUESTS (ADMIN)
+   ============================================================ */
+const changesError = ref('')
+const changeStatusFilter = ref('Pending')
+
+const {
+  items: changeRequests,
+  total: changesTotal,
+  page: changesPage,
+  pageSize: changesPageSize,
+  totalPages: changesTotalPages,
+  search: changeSearch,
+  loading: isLoadingChanges,
+  loaded: changesLoaded,
+  load: fetchChanges,
+  goTo: goToChangesPage,
+  reset: resetChanges
+} = usePagedList(
+  (params) => profileChangesAPI.getPage({ ...params, status: changeStatusFilter.value }),
+  { onError: (error) => { changesError.value = getApiErrorMessage(error, 'Failed to load change requests.') } }
+)
+
+watch(changeStatusFilter, () => { changesError.value = ''; resetChanges() })
+
+function loadChanges() {
+  changesError.value = ''
+  return fetchChanges()
+}
+
+function changeStatusClass(status) {
+  if (status === 'Pending') return 'text-bg-warning'
+  if (status === 'Approved') return 'text-bg-success'
+  if (status === 'Rejected') return 'text-bg-danger'
+  return 'text-bg-secondary'
+}
+
+const reviewingChangeId = ref(0)
+const rejectModalEl = ref(null)
+let rejectModal = null
+const rejectTarget = ref(null)
+const rejectReason = ref('')
+const rejectSubmitted = ref(false)
+const rejectFormError = ref('')
+
+async function approveChange(request) {
+  if (!request?.id || reviewingChangeId.value) return
+  const list = request.changes.map((c) => `• ${c.label}: ${c.oldValue || '(blank)'} → ${c.newValue || '(blank)'}`).join('\n')
+  if (!window.confirm(`Approve these changes for ${request.userName}?\n\n${list}`)) return
+
+  reviewingChangeId.value = request.id
+  try {
+    await profileChangesAPI.approve(request.id)
+    showToast(`The changes for ${request.userName} were approved and applied.`)
+    loadChanges()
+  } catch (error) {
+    showToast(getApiErrorMessage(error, 'Could not approve this request.'), 'danger')
+  } finally {
+    reviewingChangeId.value = 0
+  }
+}
+
+function openRejectChange(request) {
+  rejectTarget.value = request
+  rejectReason.value = ''
+  rejectSubmitted.value = false
+  rejectFormError.value = ''
+  rejectModal.show()
+}
+
+function closeRejectModal() {
+  if (reviewingChangeId.value) return
+  rejectModal.hide()
+  removeModalBackdrops()
+}
+
+async function confirmRejectChange() {
+  rejectSubmitted.value = true
+  rejectFormError.value = ''
+  const request = rejectTarget.value
+  const reason = rejectReason.value.trim()
+  if (!request || reason.length < 3 || reviewingChangeId.value) return
+
+  reviewingChangeId.value = request.id
+  try {
+    await profileChangesAPI.reject(request.id, reason)
+    reviewingChangeId.value = 0
+    closeRejectModal()
+    showToast(`The changes for ${request.userName} were rejected.`, 'warning')
+    loadChanges()
+  } catch (error) {
+    rejectFormError.value = getApiErrorMessage(error, 'Could not reject this request.')
+  } finally {
+    reviewingChangeId.value = 0
+  }
+}
+
+/* ============================================================
    LIFECYCLE
    ============================================================ */
 onMounted(() => {
   userModal = new Modal(userModalEl.value)
   lockModal = new Modal(lockModalEl.value)
+  rejectModal = new Modal(rejectModalEl.value)
   loadUploadPolicy().then((policy) => {
     avatarRule.value = policy.avatar || DEFAULT_UPLOAD_POLICY.avatar
   })
@@ -1380,6 +2074,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   userModal?.dispose()
   lockModal?.dispose()
+  rejectModal?.dispose()
   toast?.dispose()
   window.removeEventListener('hashchange', readTabFromUrl)
   window.clearTimeout(notificationTimeout.value)
@@ -1387,31 +2082,267 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.user-lock-reason {
-  max-width: 260px;
-  white-space: normal;
+/* ================= Profile: list of sections + one section at a time ================= */
+.account-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.account-side,
+.account-content {
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04);
+}
+
+.account-side {
+  position: sticky;
+  top: 1rem;
+  overflow: hidden;
+}
+
+/* Photo and name */
+.account-identity {
+  padding: 1.5rem 1rem 1.1rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  text-align: center;
 }
 
 .account-avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 128px;
-  height: 128px;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 0.75rem;
   overflow: hidden;
   border-radius: 50%;
   background: linear-gradient(135deg, #ff8c1a, #cc6a0f);
   color: #ffffff;
-  font-size: 2.5rem;
+  font-size: 1.75rem;
   font-weight: 800;
   letter-spacing: 0.05em;
-  box-shadow: 0 10px 24px rgba(255, 140, 26, 0.28);
 }
 
 .account-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.account-identity-name {
+  color: #212529;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.account-identity-meta {
+  color: #6c757d;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.account-photo-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+}
+
+.account-photo-actions .btn-link {
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+
+/* Section list */
+.account-nav {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem;
+}
+
+.account-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #495057;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.account-nav-item:hover {
+  background: #f8f9fa;
+  color: #212529;
+}
+
+.account-nav-item.active {
+  background: #fff0dc;
+  color: #a85300;
+  font-weight: 600;
+}
+
+.account-nav-icon {
+  width: 1.1rem;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.account-nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f0ad4e;
+}
+
+/* Selected section */
+.account-content {
+  padding: 1.5rem 1.75rem;
+}
+
+.account-content-header {
+  margin-bottom: 1.25rem;
+}
+
+.account-content-title {
+  margin: 0;
+  color: #212529;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.account-content-description {
+  margin: 0.2rem 0 0;
+  color: #6c757d;
+  font-size: 0.85rem;
+}
+
+.account-field-label {
+  margin-bottom: 0.3rem;
+  color: #495057;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.approval-icon {
+  color: #cc6a0f;
+  font-size: 0.75rem;
+}
+
+.account-content-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+/* Read-only details: label on the left, value on the right */
+.info-group + .info-group {
+  margin-top: 1.25rem;
+}
+
+.info-group-heading {
+  margin: 0 0 0.25rem;
+  color: #a85300;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.info-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.info-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 32%) 1fr;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.info-row:last-child {
+  border-bottom: 0;
+}
+
+.info-row dt {
+  color: #6c757d;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.info-row dd {
+  margin: 0;
+  color: #212529;
+  font-size: 0.9rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.requirement-row {
+  grid-template-columns: 1fr auto;
+  font-size: 0.88rem;
+}
+
+@media (max-width: 991.98px) {
+  .account-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .account-side {
+    position: static;
+  }
+
+  /* The section list becomes a row of scrollable pills. */
+  .account-nav {
+    flex-direction: row;
+    gap: 0.25rem;
+    overflow-x: auto;
+  }
+
+  .account-nav-item {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .account-content {
+    padding: 1.25rem;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .info-row {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}
+
+/* ================= User Management and Profile Change Requests ================= */
+.change-list li + li {
+  margin-top: 0.2rem;
+}
+
+.user-lock-reason {
+  max-width: 260px;
+  white-space: normal;
 }
 
 .user-avatar {

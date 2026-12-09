@@ -74,7 +74,7 @@
                 <td class="text-dark">
                   {{ log.action }}
                 </td>
-                <td class="text-muted small">{{ log.details || '-' }}</td>
+                <td class="text-muted small log-details">{{ log.details || '-' }}</td>
               </tr>
               <tr v-if="filteredLogs.length === 0">
                 <td colspan="6" class="text-center text-muted py-4">No activity logs match your filters.</td>
@@ -157,3 +157,11 @@ async function loadLogs() {
 
 onMounted(loadLogs)
 </script>
+
+<style scoped>
+/* Profile changes list one field per line. */
+.log-details {
+  max-width: 420px;
+  white-space: pre-line;
+}
+</style>

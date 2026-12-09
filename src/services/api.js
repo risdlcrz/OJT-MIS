@@ -298,7 +298,9 @@ export const notificationsAPI = {
 /** Kasalukuyang account: profile at change-password. */
 export const accountAPI = {
   getProfile: async () => (await apiClient.get('/account/profile')).data,
+  /* Important changes by a Supervisor or Intern come back as profile.pendingRequest (HR approves them). */
   updateProfile: async (payload) => (await apiClient.put('/account/profile', payload)).data,
+  cancelChangeRequest: async () => (await apiClient.post('/account/profile/change-request/cancel')).data,
   /* The server signs out other devices and returns a fresh token for this one. */
   changePassword: async (payload) => {
     const data = (await apiClient.post('/account/change-password', payload)).data
@@ -326,6 +328,16 @@ export const adminUsersAPI = {
   /* Lifts the lock and clears the failed sign-in counter. */
   unlock: async (id) => (await apiClient.post(`/admin/users/${id}/unlock`)).data,
   availablePeople: async () => (await apiClient.get('/admin/users/available-people')).data
+}
+
+/** HR Admin only: approve or reject the profile changes Supervisors and Interns ask for. */
+export const profileChangesAPI = {
+  /* One page: resolves to { items, total, page, pageSize, totalPages }. */
+  getPage: async (params = {}) =>
+    (await apiClient.get('/admin/profile-changes', { params: { page: 1, ...params } })).data,
+  pendingCount: async () => (await apiClient.get('/admin/profile-changes/pending-count')).data?.count || 0,
+  approve: async (id) => (await apiClient.post(`/admin/profile-changes/${id}/approve`)).data,
+  reject: async (id, reason) => (await apiClient.post(`/admin/profile-changes/${id}/reject`, { reason })).data
 }
 
 /** Upload limits shared with the API (see src/utils/uploads.js). */

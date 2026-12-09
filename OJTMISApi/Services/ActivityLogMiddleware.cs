@@ -20,6 +20,7 @@ namespace OJTMISApi.Services
             "/api/hr/attendancerequests",
             "/api/certificate",
             "/api/account/profile",
+            "/api/admin/profile-changes",
             "/api/intern/documents",
             // Login, forgot-password, and reset are logged by AuthController.
             "/api/auth"
@@ -90,6 +91,8 @@ namespace OJTMISApi.Services
             if (path.EndsWith("/hire", StringComparison.OrdinalIgnoreCase)) return false;
             // ApplicantsController writes the specific accept, reject, assign, and profile rows.
             if (method == "PUT" && path.StartsWith("/api/applicants/", StringComparison.OrdinalIgnoreCase)) return false;
+            // AdminUsersController writes the edit with each field's old and new value.
+            if (method == "PUT" && path.StartsWith("/api/admin/users/", StringComparison.OrdinalIgnoreCase)) return false;
             if (path.Contains("/password-reset", StringComparison.OrdinalIgnoreCase)) return false;
             return !IgnoredPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         }

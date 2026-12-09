@@ -30,7 +30,11 @@ namespace OJTMISApi.Services
                 Method = method,
                 Path = path,
                 Action = action,
-                Details = string.IsNullOrWhiteSpace(details) ? "Action completed successfully." : details,
+                Details = string.IsNullOrWhiteSpace(details)
+                    ? "Action completed successfully."
+                    : details.Length <= ActivityLog.DetailsMaxLength
+                        ? details
+                        : details[..(ActivityLog.DetailsMaxLength - 1)] + "…",
                 IsVerified = true,
                 CreatedAt = AppClock.Now
             });

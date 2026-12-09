@@ -68,7 +68,8 @@ namespace OJTMISApi.Services
             string lastName,
             string? office,
             string role,
-            bool rollbackIfEmailFails = false)
+            bool rollbackIfEmailFails = false,
+            string? position = null)
         {
             email = email?.Trim();
             if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
@@ -89,6 +90,7 @@ namespace OJTMISApi.Services
                 FirstName = firstName.Trim(),
                 LastName = lastName.Trim(),
                 Office = string.IsNullOrWhiteSpace(office) ? null : office.Trim(),
+                Position = string.IsNullOrWhiteSpace(position) ? null : position.Trim(),
                 IsApproved = true,
                 EmailConfirmed = false
             };

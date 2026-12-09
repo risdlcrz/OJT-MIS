@@ -46,6 +46,8 @@ namespace OJTMISApi.Tests.Integration
         [InlineData(UserRoles.Intern, "/api/supervisor/interns")]
         [InlineData(UserRoles.Supervisor, "/api/applicants")]
         [InlineData(UserRoles.Supervisor, "/api/admin/users")]
+        [InlineData(UserRoles.Supervisor, "/api/admin/profile-changes")]
+        [InlineData(UserRoles.Intern, "/api/admin/profile-changes")]
         [InlineData(UserRoles.Supervisor, "/api/intern/portal")]
         [InlineData(UserRoles.HRAdmin, "/api/supervisor/interns")]
         [InlineData(UserRoles.HRAdmin, "/api/intern/portal")]

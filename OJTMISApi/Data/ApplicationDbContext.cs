@@ -25,6 +25,7 @@ namespace OJTMISApi.Data
         public DbSet<DocumentRequest> DocumentRequests { get; set; } = null!;
         public DbSet<AttendanceAdjustmentRequest> AttendanceAdjustmentRequests { get; set; } = null!;
         public DbSet<GeneratedDocument> GeneratedDocuments { get; set; } = null!;
+        public DbSet<ProfileChangeRequest> ProfileChangeRequests { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -154,9 +155,25 @@ namespace OJTMISApi.Data
                 entity.Property(l => l.Method).IsRequired().HasMaxLength(10);
                 entity.Property(l => l.Path).IsRequired().HasMaxLength(300);
                 entity.Property(l => l.Action).IsRequired().HasMaxLength(200);
+                entity.Property(l => l.Details).HasMaxLength(ActivityLog.DetailsMaxLength);
                 entity.Property(l => l.CreatedAt).ValueGeneratedNever();
 
                 entity.HasIndex(l => new { l.Category, l.CreatedAt });
+            });
+
+            modelBuilder.Entity<ProfileChangeRequest>(entity =>
+            {
+                entity.HasKey(r => r.Id);
+                entity.Property(r => r.RequestedAt).ValueGeneratedNever();
+
+                // Removing an account removes its change requests too.
+                entity.HasOne(r => r.User)
+                      .WithMany()
+                      .HasForeignKey(r => r.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(r => new { r.Status, r.RequestedAt });
+                entity.HasIndex(r => new { r.UserId, r.Status });
             });
 
             modelBuilder.Entity<Notification>(entity =>
