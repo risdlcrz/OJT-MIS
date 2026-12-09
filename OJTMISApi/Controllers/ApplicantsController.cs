@@ -54,17 +54,28 @@ namespace OJTMISApi.Controllers
             _accounts = accounts;
         }
 
-        /// <summary>GET: api/applicants</summary>
+        /// <summary>
+        /// GET: api/applicants?view=list&amp;search=...&amp;page=1&amp;pageSize=25
+        /// view: "list" (not hired) or "schedule" (accepted, awaiting orientation); omit for all.
+        /// With page, returns { items, total, page, pageSize, totalPages }; without it, a plain array.
+        /// </summary>
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Applicant>>> GetAll()
+        [ProducesResponseType(typeof(PagedResult<Applicant>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetAll(
+            [FromQuery] string? view,
+            [FromQuery] string? search,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize,
+            CancellationToken ct)
         {
-            var items = await _context.Applicants
-                .AsNoTracking()
-                .OrderBy(a => a.LastName)
-                .ThenBy(a => a.FirstName)
-                .ToListAsync();
+            var query = ListQueries.Applicants(_context.Applicants.AsNoTracking(), view, search);
 
-            return Ok(items);
+            if (page is null)
+            {
+                return Ok(await query.ToListAsync(ct));
+            }
+
+            return Ok(await query.ToPagedAsync(page, pageSize, ct));
         }
 
         /// <summary>GET: api/applicants/{id}</summary>

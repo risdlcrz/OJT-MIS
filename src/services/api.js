@@ -140,7 +140,11 @@ export function getApiErrorMessage(error, fallback = GENERIC_ERROR) {
  */
 function crud(resource) {
   return {
-    getAll: async () => (await apiClient.get(`/${resource}`)).data,
+    getAll: async (params) => (await apiClient.get(`/${resource}`, params ? { params } : undefined)).data,
+    /* One page: resolves to { items, total, page, pageSize, totalPages }.
+       Only endpoints that support paging (applicants, interns) accept this. */
+    getPage: async (params = {}) =>
+      (await apiClient.get(`/${resource}`, { params: { page: 1, ...params } })).data,
     getById: async (id) => (await apiClient.get(`/${resource}/${id}`)).data,
     create: async (data) => (await apiClient.post(`/${resource}`, data)).data,
     update: async (id, data) => (await apiClient.put(`/${resource}/${id}`, data)).data,
@@ -299,6 +303,9 @@ export const accountAPI = {
 export const adminUsersAPI = {
   getAll: async (role = '') =>
     (await apiClient.get('/admin/users', { params: role ? { role } : {} })).data,
+  /* One page: resolves to { items, total, page, pageSize, totalPages }. */
+  getPage: async (params = {}) =>
+    (await apiClient.get('/admin/users', { params: { page: 1, ...params } })).data,
   create: async (payload) => (await apiClient.post('/admin/users', payload)).data,
   update: async (id, payload) => (await apiClient.put(`/admin/users/${id}`, payload)).data,
   sendPasswordReset: async (id) => (await apiClient.post(`/admin/users/${id}/password-reset`)).data,

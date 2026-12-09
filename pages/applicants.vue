@@ -34,7 +34,15 @@
                         <h3 class="card-title">List of Applicants</h3>
                     </div>
 
-                    <div class="card-tools">
+                    <div class="card-tools d-flex align-items-center gap-2">
+                        <input
+                            v-model="applicantSearch"
+                            type="search"
+                            class="form-control form-control-sm"
+                            style="max-width: 240px"
+                            placeholder="Search name, no., program"
+                            aria-label="Search applicants"
+                        />
                         <button
                             id="addApplicantBtn"
                             type="button"
@@ -164,12 +172,20 @@
                                         colspan="7"
                                         class="text-center text-muted py-4"
                                     >
-                                        No applicants saved yet.
+                                        {{ applicantSearch.trim() ? 'No applicants match your search.' : 'No applicants saved yet.' }}
                                     </td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
+                    <TablePager
+                        :page="applicantsPage"
+                        :page-size="applicantsPageSize"
+                        :total="applicantsTotal"
+                        :total-pages="applicantsTotalPages"
+                        :disabled="applicantsLoading"
+                        @change="goToApplicantsPage"
+                    />
                 </div>
             </div>
         </div>
@@ -1139,6 +1155,8 @@ import {
 } from 'vue'
 
 import { applicantsAPI, getApiErrorMessage, internRequestsAPI, schoolsAPI } from '@/services/api'
+import { usePagedList } from '@/utils/paging'
+import TablePager from '@/components/TablePager.vue'
 import { findSchool, isMoaExpired, moaBlockedMessage, MOA_BLOCKED_TITLE } from '@/utils/moa'
 
 import '../assets/css/Applicants.css'
@@ -1252,12 +1270,39 @@ const isApplicantModalOpen = ref(false)
 
 const isSavingApplicant = ref(false)
 
-const applicants = ref([])
-
-/* Filter out hired applicants from the list view */
-const displayApplicants = computed(() =>
-    applicants.value.filter(a => !a.hired)
+/* List tab: one page of applicants not yet hired. The server does the
+   filtering (view "list"), the search and the paging. */
+const {
+    items: applicants,
+    total: applicantsTotal,
+    page: applicantsPage,
+    pageSize: applicantsPageSize,
+    totalPages: applicantsTotalPages,
+    search: applicantSearch,
+    loading: applicantsLoading,
+    load: loadApplicantPage,
+    goTo: goToApplicantsPage
+} = usePagedList(
+    (params) => applicantsAPI.getPage({ ...params, view: 'list' }),
+    {
+        onError: (error) => {
+            console.error('Failed to load applicants:', error)
+            applicants.value = []
+        }
+    }
 )
+
+const displayApplicants = applicants
+
+/* Schedule tab: applicants accepted but not yet confirmed for orientation
+   (view "schedule"). Loaded whole: it is a short, working list. */
+const scheduleCandidates = ref([])
+
+/* An applicant on the current list page or in the schedule list. */
+function findApplicant(applicantNo) {
+    return applicants.value.find(a => a.applicantNo === applicantNo) ||
+        scheduleCandidates.value.find(a => a.applicantNo === applicantNo)
+}
 
 const openDropdown = ref(null)
 
@@ -1426,14 +1471,6 @@ const orientationRequestNo = ref('')
 const requestsLoading = ref(false)
 
 
-/* Applicants who are accepted but not yet confirmed for orientation */
-const scheduleCandidates = computed(() =>
-    applicants.value.filter(
-        a => !a.hired && a.accepted && !(a.orientation && a.orientation.confirmed)
-    )
-)
-
-
 const anyModalOpen = computed(() =>
     isApplicantModalOpen.value ||
     isRequirementsModalOpen.value ||
@@ -1456,11 +1493,15 @@ function closeAllModals() {
 
 /* All data comes from the backend; nothing is kept in localStorage. */
 async function loadApplicants() {
+    await Promise.all([loadApplicantPage(), loadScheduleCandidates()])
+}
+
+async function loadScheduleCandidates() {
     try {
-        applicants.value = await applicantsAPI.getAll()
+        scheduleCandidates.value = await applicantsAPI.getAll({ view: 'schedule' })
     } catch (error) {
-        console.error('Failed to load applicants:', error)
-        applicants.value = []
+        console.error('Failed to load applicants for orientation:', error)
+        scheduleCandidates.value = []
     }
 }
 
@@ -1489,20 +1530,10 @@ async function persist(applicant) {
         ? await applicantsAPI.update(applicant.id, applicant)
         : await applicantsAPI.create(applicant)
 
-    // Put the saved record into the table.
-    // On create (no id), add the new record.
-    // On update, replace the existing record by reference or id.
-    if (!applicant.id) {
-        applicants.value.push(saved)
-    } else {
-        const index = applicants.value.findIndex((a) => a === applicant)
-        if (index > -1) {
-            applicants.value[index] = saved
-        } else {
-            const byId = applicants.value.findIndex((a) => a.id === saved.id)
-            if (byId > -1) applicants.value[byId] = saved
-        }
-    }
+    // Reload both lists from the server: a new applicant may belong on
+    // another page, and accepting or confirming an orientation moves an
+    // applicant into or out of the Schedule tab.
+    await loadApplicants()
 
     return saved
 }
@@ -1714,9 +1745,7 @@ function closeRequirementsModal() {
 
 
 async function saveRequirements() {
-    const applicant = applicants.value.find(
-        a => a.applicantNo === reqModalApplicantNo.value
-    )
+    const applicant = findApplicant(reqModalApplicantNo.value)
 
     if (!applicant) {
         closeRequirementsModal()
@@ -1870,9 +1899,7 @@ async function submitHire() {
         return
     }
 
-    const applicant = applicants.value.find(
-        (a) => a.applicantNo === hireApplicantNo.value
-    )
+    const applicant = findApplicant(hireApplicantNo.value)
 
     if (!applicant) {
         hireError.value = 'Applicant not found.'
@@ -1953,7 +1980,10 @@ function deleteApplicant(applicant) {
 
     const [removed] = applicants.value.splice(index, 1)
 
-    applicantsAPI.delete(removed.id).catch((error) => {
+    applicantsAPI.delete(removed.id).then(
+        // Reload so the page fills back up from the next one.
+        () => loadApplicants()
+    ).catch((error) => {
         const isPresent = applicants.value.some((a) => a.id === removed.id)
         if (!isPresent) {
             const at = Math.min(index, applicants.value.length)
@@ -2025,9 +2055,7 @@ async function saveSchedule() {
         return
     }
 
-    const applicant = applicants.value.find(
-        a => a.applicantNo === schedApplicantNo.value
-    )
+    const applicant = findApplicant(schedApplicantNo.value)
 
     if (!applicant) {
         closeScheduleModal()

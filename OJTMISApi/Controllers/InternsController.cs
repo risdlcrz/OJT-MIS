@@ -31,41 +31,64 @@ namespace OJTMISApi.Controllers
             _accounts = accounts;
         }
 
-        /// <summary>GET: api/interns</summary>
+        /// <summary>
+        /// GET: api/interns?status=Hired&amp;search=...&amp;page=1&amp;pageSize=25
+        /// With page, returns { items, total, page, pageSize, totalPages }; without it, a plain array.
+        /// </summary>
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<object>>> GetAll([FromQuery] string? status)
+        public async Task<IActionResult> GetAll(
+            [FromQuery] string? status,
+            [FromQuery] string? search,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize,
+            CancellationToken ct)
         {
             try
             {
-                var query = _context.Interns.AsNoTracking();
+                var query = ListQueries.Interns(_context.Interns.AsNoTracking(), status, search, _context.Schools.AsNoTracking());
 
-                // Hired interns stay on the list after they are marked Completed
-                // so HR can open Generate COC from the row.
-                query = string.IsNullOrWhiteSpace(status)
-                    ? query.Where(x => x.Status == "Hired" || x.Status == "Completed")
-                    : query.Where(x => x.Status == status);
+                if (page is null)
+                {
+                    var all = await query.ToListAsync(ct);
+                    return Ok(await ToListItemsAsync(all, ct));
+                }
 
-                // Fetch interns first
-                var interns = await query
-                    .OrderBy(x => x.FullName)
-                    .ToListAsync();
+                var paged = await query.ToPagedAsync(page, pageSize, ct);
+                var items = await ToListItemsAsync(paged.Items, ct);
+                return Ok(new PagedResult<object>(items, paged.Total, paged.Page, paged.PageSize));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error retrieving Interns.");
+                return Problem(title: "Internal Server Error", detail: "An unexpected error occurred while retrieving Interns.", statusCode: 500);
+            }
+        }
 
-                // Fetch all schools for abbreviation lookup
-                var schools = await _context.Schools
+        /// <summary>Intern rows for the list, with each school's abbreviation filled in.</summary>
+        private async Task<List<object>> ToListItemsAsync(IReadOnlyList<Intern> interns, CancellationToken ct)
+        {
+            // Only look up the schools these interns belong to.
+            var schoolNames = interns
+                .Select(i => (i.School ?? string.Empty).Trim())
+                .Where(n => n.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var schools = (await _context.Schools
                     .AsNoTracking()
-                    .ToDictionaryAsync(
-                        s => (s.Name ?? string.Empty).ToLower().Trim(),
-                        s => s.Abbreviation ?? string.Empty,
-                        StringComparer.OrdinalIgnoreCase);
+                    .Where(s => schoolNames.Contains(s.Name))
+                    .Select(s => new { s.Name, s.Abbreviation })
+                    .ToListAsync(ct))
+                .GroupBy(s => (s.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Abbreviation ?? string.Empty, StringComparer.OrdinalIgnoreCase);
 
-                // Combine interns with school abbreviations
-                var items = interns.Select(intern => new
+            return interns.Select(intern => (object)new
                 {
                     intern.Id,
                     intern.FullName,
                     intern.School,
                     intern.SchoolName,
-                    SchoolAbbreviation = schools.TryGetValue((intern.School ?? string.Empty).ToLower().Trim(), out var abbr) ? abbr : string.Empty,
+                    SchoolAbbreviation = schools.TryGetValue((intern.School ?? string.Empty).Trim(), out var abbr) ? abbr : string.Empty,
                     intern.RequestId,
                     intern.Status,
                     intern.ApplicantId,
@@ -95,14 +118,6 @@ namespace OJTMISApi.Controllers
                     intern.CreatedAt,
                     intern.UpdatedAt
                 }).ToList();
-
-                return Ok(items);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error retrieving Interns.");
-                return Problem(title: "Internal Server Error", detail: "An unexpected error occurred while retrieving Interns.", statusCode: 500);
-            }
         }
 
         /// <summary>GET: api/interns/{id}</summary>

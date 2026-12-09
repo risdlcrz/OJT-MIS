@@ -137,17 +137,18 @@ function formatDate(v) {
 
 async function loadStats() {
   try {
+    // Interns and applicants only need a count: ask for one row and read the total.
     const [interns, requests, applicants, schools] = await Promise.all([
-      internsAPI.getAll(),
+      internsAPI.getPage({ pageSize: 1 }),
       internRequestsAPI.getAll(),
-      applicantsAPI.getAll(),
+      applicantsAPI.getPage({ pageSize: 1, view: 'list' }),
       schoolsAPI.getAll()
     ])
-    activeInterns.value = interns.length
+    activeInterns.value = interns.total
     internRequests.value = requests.length
-    // Count only applicants not yet hired, so this matches the
-    // Applicants table (see displayApplicants in applicants.vue).
-    internApplicants.value = applicants.filter(a => !a.hired).length
+    // Count only applicants not yet hired ("list" view), so this matches
+    // the Applicants table.
+    internApplicants.value = applicants.total
 
     const open = requests.filter(r => (r.status || '').toLowerCase() === 'open')
     openRequests.value = open.length

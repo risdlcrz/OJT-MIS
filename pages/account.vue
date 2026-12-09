@@ -307,11 +307,11 @@
               </select>
             </div>
             <div class="col-md-3 d-flex align-items-center justify-content-md-end">
-              <span class="text-muted small">{{ filteredUsers.length }} user(s)</span>
+              <span class="text-muted small">{{ usersTotal }} user(s)</span>
             </div>
           </div>
 
-          <div v-if="isLoadingUsers" class="text-center my-4">
+          <div v-if="isLoadingUsers && !usersLoaded" class="text-center my-4">
             <div class="spinner-border text-primary" role="status">
               <span class="visually-hidden">Loading...</span>
             </div>
@@ -338,8 +338,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(user, index) in filteredUsers" :key="user.id">
-                  <td class="text-center text-dark">{{ index + 1 }}</td>
+                <tr v-for="(user, index) in users" :key="user.id">
+                  <td class="text-center text-dark">{{ (usersPage - 1) * usersPageSize + index + 1 }}</td>
                   <td>
                     <div class="d-flex align-items-center gap-2">
                       <span class="user-avatar">
@@ -447,13 +447,15 @@
                     </button>
                   </td>
                 </tr>
-                <tr v-if="filteredUsers.length === 0">
+                <tr v-if="users.length === 0">
                   <td colspan="8" class="text-center text-muted py-4">
                     No users match your filters.
                   </td>
                 </tr>
               </tbody>
             </table>
+            <TablePager :page="usersPage" :page-size="usersPageSize" :total="usersTotal"
+                        :total-pages="usersTotalPages" :disabled="isLoadingUsers" @change="goToUsersPage" />
           </div>
         </div>
       </div>
@@ -697,7 +699,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Modal, Toast } from 'bootstrap'
 /* Same shared office list that feeds the Signatories module dropdown. */
 import officesData from '../assets/json/offices.json'
@@ -716,6 +718,8 @@ import {
   loadUploadPolicy,
   validateUploadFiles
 } from '@/utils/uploads'
+import { usePagedList } from '@/utils/paging'
+import TablePager from '@/components/TablePager.vue'
 
 /* Must match AccountLockService.MaxFailedSignInAttempts in the API. */
 const MAX_FAILED_SIGN_INS = 5
@@ -1058,49 +1062,32 @@ async function submitPasswordChange() {
 /* ============================================================
    USER MANAGEMENT (ADMIN)
    ============================================================ */
-const users = ref([])
-const usersLoaded = ref(false)
-const isLoadingUsers = ref(false)
+/* Search, role filter and paging all happen on the server. */
 const usersError = ref('')
-const userSearch = ref('')
 const userRoleFilter = ref('all')
 
-const filteredUsers = computed(() => {
-  const query = userSearch.value.trim().toLowerCase()
+const {
+  items: users,
+  total: usersTotal,
+  page: usersPage,
+  pageSize: usersPageSize,
+  totalPages: usersTotalPages,
+  search: userSearch,
+  loading: isLoadingUsers,
+  loaded: usersLoaded,
+  load: fetchUsers,
+  goTo: goToUsersPage,
+  reset: resetUsers
+} = usePagedList(
+  (params) => adminUsersAPI.getPage({ ...params, role: userRoleFilter.value === 'all' ? undefined : userRoleFilter.value }),
+  { onError: (error) => { usersError.value = getApiErrorMessage(error, 'Failed to load users.') } }
+)
 
-  return users.value.filter((user) => {
-    const roles = user.roles || []
+watch(userRoleFilter, () => { usersError.value = ''; resetUsers() })
 
-    if (userRoleFilter.value !== 'all' && !roles.includes(userRoleFilter.value)) {
-      return false
-    }
-
-    if (!query) return true
-
-    return [user.fullName, user.email, user.office]
-      .filter(Boolean)
-      .some((value) => String(value).toLowerCase().includes(query))
-  })
-})
-
-async function loadUsers() {
-  isLoadingUsers.value = true
+function loadUsers() {
   usersError.value = ''
-
-  try {
-    users.value = await adminUsersAPI.getAll()
-    usersLoaded.value = true
-  } catch (error) {
-    usersError.value = getApiErrorMessage(error, 'Failed to load users.')
-  } finally {
-    isLoadingUsers.value = false
-  }
-}
-
-function sortUsers() {
-  users.value.sort((left, right) =>
-    (left.fullName || '').localeCompare(right.fullName || '')
-  )
+  return fetchUsers()
 }
 
 /* ---- Add / edit modal ---- */
@@ -1344,12 +1331,10 @@ async function saveUser() {
   try {
     if (isEditingUser.value) {
       const updated = await adminUsersAPI.update(userForm.id, payload)
-      const index = users.value.findIndex((user) => user.id === updated.id)
-
-      if (index !== -1) users.value[index] = updated
-      else users.value.push(updated)
-
-      sortUsers()
+      replaceUser(updated)
+      // A new name or role can move the user to another page or out of the
+      // current filter, so reload the page from the server.
+      loadUsers()
 
       // If the admin edited their own account, update the stored session too.
       if (updated.id === currentUser()?.id) {
@@ -1359,9 +1344,8 @@ async function saveUser() {
 
       showToast('User updated successfully.')
     } else {
-      const created = await adminUsersAPI.create(payload)
-      users.value.push(created)
-      sortUsers()
+      await adminUsersAPI.create(payload)
+      loadUsers()
       showToast(`User created. A temporary password was emailed to ${payload.email}.`)
     }
 

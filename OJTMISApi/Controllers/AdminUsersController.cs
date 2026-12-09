@@ -36,9 +36,18 @@ namespace OJTMISApi.Controllers
             _logger = logger;
         }
 
-        /// <summary>GET: api/admin/users?role=Intern</summary>
+        /// <summary>
+        /// GET: api/admin/users?role=Intern&amp;search=...&amp;page=1&amp;pageSize=25
+        /// With page, returns { items, total, page, pageSize, totalPages }; without it, a plain array.
+        /// </summary>
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<AdminUserDto>>> GetAll([FromQuery] string? role)
+        [ProducesResponseType(typeof(PagedResult<AdminUserDto>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetAll(
+            [FromQuery] string? role,
+            [FromQuery] string? search,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize,
+            CancellationToken ct)
         {
             var roleFilter = role?.Trim();
             var filterRole = NormalizeRole(roleFilter);
@@ -50,27 +59,49 @@ namespace OJTMISApi.Controllers
                 return BadRequest(new { message = $"Role must be one of: {string.Join(", ", UserRoles.All)}." });
             }
 
-            var users = await _userManager.Users
-                .AsNoTracking()
-                .OrderBy(u => u.FirstName)
-                .ThenBy(u => u.LastName)
-                .ToListAsync();
+            IQueryable<ApplicationUser> users = _context.Users.AsNoTracking();
 
-            var result = new List<AdminUserDto>(users.Count);
-
-            foreach (var user in users)
+            // Filter by role in the database instead of loading every user first.
+            if (filterRole is not null)
             {
-                var roles = await _userManager.GetRolesAsync(user);
-
-                if (filterRole is not null && !roles.Contains(filterRole, StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                result.Add(ToDto(user, roles));
+                var normalized = filterRole.ToUpperInvariant();
+                var roleIds = _context.Roles.Where(r => r.NormalizedName == normalized).Select(r => r.Id);
+                users = users.Where(u => _context.UserRoles.Any(ur => ur.UserId == u.Id && roleIds.Contains(ur.RoleId)));
             }
 
-            return Ok(result);
+            users = ListQueries.Users(users, search);
+
+            if (page is null)
+            {
+                var all = await users.ToListAsync(ct);
+                return Ok(await ToDtosAsync(all, ct));
+            }
+
+            var paged = await users.ToPagedAsync(page, pageSize, ct);
+            var items = await ToDtosAsync(paged.Items, ct);
+            return Ok(new PagedResult<AdminUserDto>(items, paged.Total, paged.Page, paged.PageSize));
+        }
+
+        /// <summary>Loads the roles of all the given users in one query, not one query per user.</summary>
+        private async Task<List<AdminUserDto>> ToDtosAsync(IReadOnlyList<ApplicationUser> users, CancellationToken ct)
+        {
+            var ids = users.Select(u => u.Id).ToList();
+
+            var pairs = await (
+                    from ur in _context.UserRoles
+                    join r in _context.Roles on ur.RoleId equals r.Id
+                    where ids.Contains(ur.UserId)
+                    select new { ur.UserId, r.Name })
+                .ToListAsync(ct);
+
+            var rolesByUser = pairs
+                .Where(p => p.Name != null)
+                .GroupBy(p => p.UserId)
+                .ToDictionary(g => g.Key, g => g.Select(p => p.Name!).ToList());
+
+            return users
+                .Select(u => ToDto(u, rolesByUser.TryGetValue(u.Id, out var roles) ? roles : new List<string>()))
+                .ToList();
         }
 
         /// <summary>GET: api/admin/users/available-people</summary>

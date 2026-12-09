@@ -32,7 +32,8 @@
           <option value="">All statuses</option>
           <option v-for="s in statusOptions" :key="s" :value="s">{{ statusLabel(s) }}</option>
         </select>
-        <span class="ojt-toolbar-count">{{ visibleRows.length }} of {{ rows.length }} {{ (config.title || '').toLowerCase() }}</span>
+        <span v-if="config.serverPaged" class="ojt-toolbar-count">{{ pagerTotal }} {{ (config.title || '').toLowerCase() }}</span>
+        <span v-else class="ojt-toolbar-count">{{ visibleRows.length }} of {{ rows.length }} {{ (config.title || '').toLowerCase() }}</span>
       </div>
 
       <div class="table-responsive">
@@ -45,13 +46,13 @@
             </tr>
           </thead>
           <tbody>
-            <TableState :colspan="tableColspan" :loading="isLoading" :empty="!isLoading && visibleRows.length === 0"
+            <TableState :colspan="tableColspan" :loading="tableLoading" :empty="!tableLoading && visibleRows.length === 0"
                         :icon="config.emptyIcon || 'far fa-folder-open'"
-                        :title="rows.length ? `No ${(config.title || '').toLowerCase()} match your filters` : `No ${(config.title || '').toLowerCase()} yet`"
-                        :text="rows.length ? 'Try a different search or status.' : (config.emptyText || '')" />
+                        :title="(config.serverPaged ? hasFilters : rows.length) ? `No ${(config.title || '').toLowerCase()} match your filters` : `No ${(config.title || '').toLowerCase()} yet`"
+                        :text="(config.serverPaged ? hasFilters : rows.length) ? 'Try a different search or status.' : (config.emptyText || '')" />
             <!-- In the Intern List the whole row is clickable: it opens
                  the intern profile. -->
-            <template v-if="!isLoading">
+            <template v-if="!tableLoading">
               <tr
                 v-for="row in visibleRows"
                 :key="row.id"
@@ -88,6 +89,8 @@
           </tbody>
         </table>
       </div>
+      <TablePager v-if="config.serverPaged" :page="pagerPage" :page-size="pagerPageSize" :total="pagerTotal"
+                  :total-pages="pagerTotalPages" :disabled="tableLoading" @change="pager.goTo" />
     </div>
 
     <!-- ================= Not built yet ================= -->
@@ -482,6 +485,8 @@ import { Modal, Toast } from 'bootstrap'
 import { go } from '@/utils/navigation'
 import StatusPill from '@/components/StatusPill.vue'
 import TableState from '@/components/TableState.vue'
+import TablePager from '@/components/TablePager.vue'
+import { usePagedList } from '@/utils/paging'
 import { getApiErrorMessage, hrAttendanceAPI, internRequestsAPI, internsAPI, programsAPI, schoolsAPI, signatoriesAPI, applicantsAPI, dtrAPI } from '@/services/api'
 
 /* page -> module config. Pages not listed here show "not built yet". */
@@ -494,6 +499,9 @@ const MODULES = {
     searchProps: ['fullName', 'email', 'schoolAbbreviation', 'school', 'requestOffice', 'applicantNo'],
     /* The row itself is clickable and opens the intern profile. */
     clickableRows: true,
+    /* One page at a time; the API searches and filters by status. */
+    serverPaged: true,
+    statusOptions: ['Completed', 'Hired'],
     columns: [
       { prop: 'fullName', label: 'Full Name', max: 200 },
       { prop: 'school', label: 'School', max: 200 },
@@ -624,10 +632,16 @@ const statusProp = computed(() => config.value.statusProp || 'status')
 const statusOptions = computed(() => {
   const hasStatusColumn = displayColumns.value.some((c) => c.prop === statusProp.value)
   if (!hasStatusColumn) return []
+  // A server-paged table only holds one page, so its statuses are listed in the config.
+  if (config.value.statusOptions) return config.value.statusOptions
   return [...new Set(rows.value.map((r) => r[statusProp.value]).filter(Boolean))].sort()
 })
 
+const hasFilters = computed(() => Boolean(search.value.trim() || statusFilter.value))
+
 const visibleRows = computed(() => {
+  // Server-paged rows already match the search and status.
+  if (config.value.serverPaged) return rows.value
   const term = search.value.trim().toLowerCase()
   const props = config.value.searchProps || displayColumns.value.map((c) => c.prop)
   return rows.value.filter((row) => {
@@ -711,6 +725,50 @@ function removeModalBackdrops() {
   document.body.style.paddingRight = ''
 }
 
+/* requestId -> office name, for the Department column. */
+let requestOffices = new Map()
+
+function withRequestOffice(list) {
+  if (!config.value.hiring && !config.value.needsDepartment) return list
+  ;(list || []).forEach(row => {
+    row.requestOffice = requestOffices.get(row.requestId) || null
+  })
+  return list
+}
+
+/* Modules with serverPaged (the Intern List) load one page at a time; the
+   server does the search and the status filter. Other modules load
+   everything and filter in the browser. */
+const pager = usePagedList(
+  async (params) => {
+    // A search typed on another module still reaches here: leave its rows alone.
+    if (!config.value.serverPaged) return { items: [], total: 0, page: 1, totalPages: 0 }
+    const result = await config.value.api.getPage({ ...params, status: statusFilter.value || undefined })
+    rows.value = withRequestOffice(result?.items || [])
+    return result
+  },
+  { onError: (e) => { loadError.value = getApiErrorMessage(e, `Failed to load ${title.value}.`) } }
+)
+
+const {
+  total: pagerTotal,
+  page: pagerPage,
+  pageSize: pagerPageSize,
+  totalPages: pagerTotalPages,
+  loading: pagerLoading
+} = pager
+
+const tableLoading = computed(() => isLoading.value || (Boolean(config.value.serverPaged) && pagerLoading.value))
+
+watch(search, (value) => { pager.search.value = value })
+
+watch(statusFilter, () => {
+  if (config.value.serverPaged) {
+    loadError.value = ''
+    pager.reset()
+  }
+})
+
 async function load() {
   isLoading.value = true
   loadError.value = ''
@@ -720,15 +778,16 @@ async function load() {
       rows.value = []
       return
     }
-    rows.value = await config.value.api.getAll()
     if (config.value.hiring || config.value.needsDepartment) {
       availableRequests.value = await internRequestsAPI.available()
       // Fetch all requests to map requestId -> full office name for Department column
       const allRequests = await internRequestsAPI.getAll()
-      const requestMap = new Map(allRequests.map(r => [r.id, r.officeName]))
-      rows.value.forEach(row => {
-        row.requestOffice = requestMap.get(row.requestId) || null
-      })
+      requestOffices = new Map(allRequests.map(r => [r.id, r.officeName]))
+    }
+    if (config.value.serverPaged) {
+      await pager.load()
+    } else {
+      rows.value = withRequestOffice(await config.value.api.getAll())
     }
     // Load departments from shared source for Signatory modal dropdown
     if (config.value.needsDepartment) {
@@ -757,7 +816,7 @@ async function load() {
     if (config.value.fromApplicants) {
       applicantsLoading.value = true
       try {
-        const list = await applicantsAPI.getAll()
+        const list = await applicantsAPI.getAll({ view: 'list' })
         applicantsList.value = (list || []).filter((a) => !a.hired)
       } catch {
         applicantsList.value = []
@@ -926,7 +985,9 @@ async function save() {
       notify('Record updated.')
     } else {
       const created = await api.create(payload)
-      rows.value.unshift(created)
+      // A paged table reloads instead: the new row may belong on another page.
+      if (config.value.serverPaged) pager.load()
+      else rows.value.unshift(created)
       notify(config.value.reloadAfterSave && payload.email
         ? 'Signatory saved. Their portal account is linked and login details were emailed if the account is new.'
         : 'Record created.')
@@ -1060,6 +1121,8 @@ async function doDelete() {
   try {
     await config.value.api.delete(pending.value.id)
     rows.value = rows.value.filter(r => r.id !== pending.value.id)
+    // Refill the page from the next one.
+    if (config.value.serverPaged) pager.load()
     notify('Record deleted.')
     deleteModal.hide()
     removeModalBackdrops()
@@ -1103,12 +1166,21 @@ function routeInternId() {
   }
 }
 
-function openInternFromRoute() {
+async function openInternFromRoute() {
   if (props.modulePage !== 'internlist.html') return
   const id = routeInternId()
   if (!id) return
   const row = rows.value.find((r) => Number(r.id) === id)
-  if (row) openView(row)
+  if (row) {
+    openView(row)
+    return
+  }
+  // The intern can be on another page of the list: fetch that one record.
+  if (!config.value.serverPaged) return
+  try {
+    const [intern] = withRequestOffice([await config.value.api.getById(id)])
+    if (intern) openView(intern)
+  } catch {}
 }
 
 /* A notification was clicked while the Intern List is already open. */
