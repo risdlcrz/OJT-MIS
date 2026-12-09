@@ -121,6 +121,7 @@
 
     <footer class="main-footer text-sm">
       <strong>2026 &copy; OJTMIS</strong>
+      <span class="footer-credits">Made by Patricia Dela Cruz, Luis Hofilena and Robel Villegas</span>
     </footer>
 
     <!-- Global Alert Modal -->

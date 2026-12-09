@@ -846,3 +846,15 @@ body {
     font-weight: 600;
     color: #b0470f;
 }
+
+.main-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+}
+
+.footer-credits {
+    color: #64748b;
+    font-size: 0.8rem;
+}

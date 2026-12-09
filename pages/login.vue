@@ -142,6 +142,7 @@
                 </template>
             </footer>
         </main>
+        <p class="login-credits">Made by Patricia Dela Cruz, Luis Hofilena and Robel Villegas</p>
     </div>
 </template>
 
@@ -536,6 +537,19 @@ onMounted(() => {
     align-items: center;
     gap: 9px;
     margin-top: 38px;
+}
+
+.login-credits {
+    position: fixed;
+    right: 16px;
+    bottom: 12px;
+    margin: 0;
+    max-width: calc(100vw - 32px);
+    text-align: right;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 11px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
 }
 
 .login-footer-text {
