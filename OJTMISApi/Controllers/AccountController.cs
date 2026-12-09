@@ -18,15 +18,18 @@ namespace OJTMISApi.Controllers
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ApplicationDbContext _context;
         private readonly UploadOptions _uploads;
+        private readonly AvatarStore _avatars;
 
         public AccountController(
             UserManager<ApplicationUser> userManager,
             ApplicationDbContext context,
-            IOptions<UploadOptions> uploads)
+            IOptions<UploadOptions> uploads,
+            AvatarStore avatars)
         {
             _userManager = userManager;
             _context = context;
             _uploads = uploads.Value;
+            _avatars = avatars;
         }
 
         /// <summary>GET: api/account/profile</summary>
@@ -49,14 +52,16 @@ namespace OJTMISApi.Controllers
             var user = await _userManager.GetUserAsync(User);
             if (user is null) return Unauthorized(new { message = "Session is no longer valid." });
 
-            // The client resizes the photo to a JPEG data URL; the server checks
-            // type, size and the image's own bytes. An unchanged avatar is not
-            // re-checked, so a photo saved before these rules never blocks a
-            // name or office edit.
+            // AvatarUrl is one of: empty (remove the picture), the URL already
+            // saved (no change), or a new picture as a data URL, which the client
+            // resizes to a JPEG. A new picture is checked for type, size and the
+            // image's own bytes, then saved as a file; any other value is refused.
             var submittedAvatar = string.IsNullOrWhiteSpace(request.AvatarUrl) ? null : request.AvatarUrl.Trim();
-            if (submittedAvatar is not null &&
-                !string.Equals(submittedAvatar, user.AvatarUrl, StringComparison.Ordinal) &&
-                UploadValidator.ValidateDataUrl(submittedAvatar, _uploads.Avatar) is { } avatarError)
+            var avatarChanged = !string.Equals(submittedAvatar, user.AvatarUrl, StringComparison.Ordinal);
+            var isNewAvatar = avatarChanged && submittedAvatar is not null;
+
+            if (isNewAvatar &&
+                UploadValidator.ValidateDataUrl(submittedAvatar!, _uploads.Avatar) is { } avatarError)
             {
                 return BadRequest(new { message = avatarError });
             }
@@ -76,8 +81,10 @@ namespace OJTMISApi.Controllers
                 user.UserName = email;
             }
 
-            var newAvatarUrl = string.IsNullOrWhiteSpace(request.AvatarUrl) ? null : request.AvatarUrl.Trim();
-            var avatarChanged = !string.Equals(user.AvatarUrl, newAvatarUrl, StringComparison.Ordinal);
+            var oldAvatarUrl = user.AvatarUrl;
+            var newAvatarUrl = isNewAvatar
+                ? await _avatars.SaveDataUrlAsync(submittedAvatar!, HttpContext.RequestAborted)
+                : submittedAvatar;
 
             user.FirstName = request.FirstName.Trim();
             user.LastName = request.LastName.Trim();
@@ -87,11 +94,16 @@ namespace OJTMISApi.Controllers
             var result = await _userManager.UpdateAsync(user);
             if (!result.Succeeded)
             {
+                // Nothing points at the new file, so do not keep it.
+                if (isNewAvatar) _avatars.Delete(newAvatarUrl);
+
                 return BadRequest(new
                 {
                     message = string.Join(" ", result.Errors.Select(e => e.Description))
                 });
             }
+
+            if (avatarChanged) _avatars.Delete(oldAvatarUrl);
 
             ActivityLogWriter.Add(
                 _context,

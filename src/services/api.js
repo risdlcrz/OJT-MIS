@@ -12,6 +12,17 @@ import { go } from '@/utils/navigation'
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
 /**
+ * Turns a URL the API returns for a file (such as a profile picture,
+ * "/api/avatars/....jpg") into one the browser can load, even when the API
+ * is on another address (VITE_API_URL). Other values pass through unchanged.
+ * Use it only for display: send the API back the value it gave.
+ */
+export function apiAssetUrl(url) {
+  if (!url || !url.startsWith('/api/') || API_BASE_URL === '/api') return url
+  return API_BASE_URL.replace(/\/api\/?$/, '') + url
+}
+
+/**
  * Shared axios instance used by every resource API below.
  * Keeps base URL, timeout and auth/error handling in one place.
  */

@@ -10,7 +10,7 @@ namespace OJTMISApi.Services
     /// <c>Uploads</c> in appsettings.json. There is one rule per place that
     /// accepts a file:
     /// <list type="bullet">
-    /// <item><c>Avatar</c>: profile picture, sent to the API as a data URL and stored.</item>
+    /// <item><c>Avatar</c>: profile picture, sent to the API as a data URL and saved as a file (see <see cref="AvatarStore"/>).</item>
     /// <item><c>IdPhoto</c> / <c>IdSignature</c>: images on the ID generator page. They are
     /// only drawn into the printed card in the browser and never sent to the
     /// API, so only the client applies them.</item>

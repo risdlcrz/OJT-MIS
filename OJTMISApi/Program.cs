@@ -143,6 +143,15 @@ builder.Services.AddOptions<UploadOptions>()
     .ValidateOnStart();
 builder.Services.AddAuthRateLimits();
 
+// Profile pictures live on disk; the database keeps only their URL.
+builder.Services.AddSingleton(sp =>
+{
+    var env = sp.GetRequiredService<IWebHostEnvironment>();
+    var configured = builder.Configuration["Uploads:AvatarPath"];
+    var path = string.IsNullOrWhiteSpace(configured) ? AvatarStore.DefaultPath : configured;
+    return new AvatarStore(Path.Combine(env.ContentRootPath, path));
+});
+
 builder.Services.AddAuthorization();
 
 // ---------------------------------------------------------------------
@@ -354,6 +363,9 @@ else
 // ---------------------------------------------------------------------
 await SeedAsync(app);
 
+// Move profile pictures still stored in the database to files (does nothing once done).
+await MoveLegacyAvatarsAsync(app);
+
 if (migrateOnly)
 {
     Console.WriteLine("Database migrated and seeded. Exiting (--migrate).");
@@ -501,6 +513,16 @@ static async Task EnsureSchemaIsCurrentAsync(WebApplication app)
     Console.Error.WriteLine("===========================================================");
     Console.Error.WriteLine();
     Environment.Exit(1);
+}
+
+static async Task MoveLegacyAvatarsAsync(WebApplication app)
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var avatars = scope.ServiceProvider.GetRequiredService<AvatarStore>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("AvatarStore");
+
+    await avatars.MoveLegacyAvatarsAsync(db, logger);
 }
 
 static async Task SeedAsync(WebApplication app)

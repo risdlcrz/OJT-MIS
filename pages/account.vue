@@ -19,7 +19,7 @@
           <div class="card shadow-sm h-100">
             <div class="card-body text-center d-flex flex-column align-items-center justify-content-center">
               <div class="account-avatar mb-3">
-                <img v-if="profileForm.avatarUrl" :src="profileForm.avatarUrl" alt="Profile picture" />
+                <img v-if="profileForm.avatarUrl" :src="apiAssetUrl(profileForm.avatarUrl)" alt="Profile picture" />
                 <span v-else>{{ initials }}</span>
               </div>
 
@@ -343,7 +343,7 @@
                   <td>
                     <div class="d-flex align-items-center gap-2">
                       <span class="user-avatar">
-                        <img v-if="user.avatarUrl" :src="user.avatarUrl" alt="" />
+                        <img v-if="user.avatarUrl" :src="apiAssetUrl(user.avatarUrl)" alt="" />
                         <template v-else>{{ initialsFor(user) }}</template>
                       </span>
                       <span class="fw-semibold text-dark">{{ user.fullName || '-' }}</span>
@@ -706,6 +706,7 @@ import officesData from '../assets/json/offices.json'
 import {
   accountAPI,
   adminUsersAPI,
+  apiAssetUrl,
   currentUser,
   getApiErrorMessage,
   isHRAdmin,

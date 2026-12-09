@@ -137,10 +137,11 @@ namespace OJTMISApi.Data
 
             modelBuilder.Entity<ApplicationUser>(entity =>
             {
-                // Profile picture is stored as a resized data URL, so it needs
-                // an unbounded column instead of Identity's default nvarchar(max)
-                // for custom properties (which is already the case, but this
-                // keeps the intent explicit in the model).
+                // Holds the profile picture's URL (/api/avatars/...); the image
+                // itself is a file (see AvatarStore). Older rows held the whole
+                // image as a data URL until the startup move converts them, so
+                // the column stays unbounded: shrinking it in a migration would
+                // run before that move and truncate those rows.
                 entity.Property(u => u.AvatarUrl)
                       .HasColumnType("nvarchar(max)");
             });
