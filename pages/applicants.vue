@@ -1158,6 +1158,7 @@ import { applicantsAPI, getApiErrorMessage, internRequestsAPI, schoolsAPI } from
 import { usePagedList } from '@/utils/paging'
 import TablePager from '@/components/TablePager.vue'
 import { findSchool, isMoaExpired, moaBlockedMessage, MOA_BLOCKED_TITLE } from '@/utils/moa'
+import { REQUIREMENT_LABELS } from '@/utils/requirements'
 
 import '../assets/css/Applicants.css'
 
@@ -1256,14 +1257,7 @@ function setTab(tab) {
 }
 
 
-const reqLabels = [
-    'Certificate of Good Moral',
-    'One copy of School Registration Form (Certified by School Registrar)',
-    'Two copies of most recent 1x1 ID picture with white background',
-    'Medical Certificate',
-    'COA Training Program Agreement',
-    'Parent/Guardian consent with a photocopy of valid ID'
-]
+const reqLabels = REQUIREMENT_LABELS
 
 
 const isApplicantModalOpen = ref(false)
