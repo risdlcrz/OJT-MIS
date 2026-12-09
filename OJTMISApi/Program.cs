@@ -471,6 +471,9 @@ static async Task ApplyMigrationsAsync(WebApplication app)
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
+    // The integration tests swap in an in-memory database, which has no migrations.
+    if (!db.Database.IsRelational()) return;
+
     // Nothing to do when the database does not exist yet and the server
     // will not create it (e.g. limited rights) - surface a clear message.
     try
@@ -498,6 +501,9 @@ static async Task EnsureSchemaIsCurrentAsync(WebApplication app)
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+    // The integration tests swap in an in-memory database, which has no migrations.
+    if (!db.Database.IsRelational()) return;
 
     var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
     if (pending.Count == 0) return;
@@ -575,3 +581,6 @@ static async Task SeedAsync(WebApplication app)
         }
     }
 }
+
+// Lets the integration tests (OJTMISApi.Tests) host the app with WebApplicationFactory<Program>.
+public partial class Program;
